@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JobRadar — Dashboard Dinamis</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --panel2: #1c2330; --line: #2a3444;
+    --fg: #e6edf3; --muted: #8b98a9; --accent: #58a6ff; --accent2: #7ee787;
+    --good: #2ea043; --mid: #d29922; --bad: #da3633;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  a { color: var(--accent); }
+  header {
+    padding: 16px 24px 12px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, #182031, #12161d);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { margin: 0 0 4px; font-size: 18px; letter-spacing: .2px; }
+  h1 .sub { color: var(--muted); font-weight: 400; }
+  .meta { color: var(--muted); font-size: 13px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .meta span { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; }
+  .meta b { color: var(--fg); font-weight: 600; }
+  .notes { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .notes span { margin-right: 14px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab {
+    cursor: pointer; background: transparent; color: var(--muted); border: 1px solid transparent;
+    border-radius: 7px; padding: 6px 12px; font-size: 13px;
+  }
+  .tab.active { color: var(--fg); background: var(--panel2); border-color: var(--line); }
+  .tab:hover { color: var(--fg); }
+  .who { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 10px; }
+  .wrap { padding: 20px 24px 60px; max-width: 1200px; }
+
+  .cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card .k { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  .card .v { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  .card .v small { font-size: 12px; font-weight: 500; color: var(--muted); }
+
+  .sources { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .srcchip {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 12px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--good); }
+  .dot.kosong { background: var(--mid); }
+  .dot.gagal { background: var(--bad); }
+  .srcchip .n { color: var(--muted); }
+
+  .controls {
+    display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px; margin-bottom: 18px;
+  }
+  label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .5px; }
+  input[type=text], input[type=number], input[type=email], input[type=password], select, textarea {
+    width: 100%; padding: 8px 10px; background: var(--panel2); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 7px; font-size: 14px; font-family: inherit;
+  }
+  textarea { resize: vertical; min-height: 64px; }
+  input[type=range] { width: 100%; }
+  input[type=file] { color: var(--muted); font-size: 13px; }
+  .val { color: var(--accent); font-weight: 600; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    background: var(--panel2); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 7px; padding: 8px 12px; font-size: 13px;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  .btn.primary:hover { background: #2c7ef5; color: #fff; }
+  .btn[disabled] { opacity: .45; cursor: not-allowed; }
+  .btn[disabled]:hover { border-color: var(--line); color: var(--fg); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .grid2 { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+
+  /* auth + wizard */
+  .center { max-width: 420px; margin: 48px auto; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  .panel h2 { margin: 0 0 4px; font-size: 17px; }
+  .panel p.hint { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+  .field { margin-bottom: 12px; }
+  .alert { border-radius: 8px; padding: 9px 12px; font-size: 13px; margin: 10px 0; display: none; }
+  .alert.show { display: block; }
+  .alert.err { background: #3a1618; border: 1px solid #6a2226; color: #ffb4b4; }
+  .alert.ok { background: #10301c; border: 1px solid #1d5c33; color: #9be9b4; }
+  .switch { color: var(--muted); font-size: 13px; margin-top: 14px; }
+  .switch a { cursor: pointer; }
+
+  .stepper { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+  .step {
+    flex: 1 1 150px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 12px; cursor: pointer; position: relative;
+  }
+  .step .n { font-size: 11px; color: var(--muted); }
+  .step .t { font-weight: 600; font-size: 13px; margin-top: 2px; }
+  .step.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .step.done .n::after { content: " ✓"; color: var(--good); }
+  .step.locked { opacity: .5; cursor: not-allowed; }
+
+  .list { display: grid; gap: 6px; margin-top: 10px; }
+  .chk { display: flex; gap: 9px; align-items: flex-start; font-size: 13px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; background: var(--panel); }
+  .chk .badge { font-size: 10px; border-radius: 999px; padding: 2px 8px; border: 1px solid var(--line); white-space: nowrap; }
+  .chk.ok .badge { color: var(--good); border-color: #1d4529; }
+  .chk.warn .badge { color: var(--mid); border-color: #4a3a12; }
+  .chk.fail .badge { color: var(--bad); border-color: #5a1f1f; }
+  .chk .txt { color: var(--muted); }
+  .chk .txt b { color: var(--fg); }
+  .areas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; max-height: 220px; overflow: auto; }
+  .area { font-size: 12px; color: var(--muted); background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+  .area b { color: var(--fg); }
+  .skillbox { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; margin-bottom: 8px; background: var(--panel); }
+  .skillbox .hd { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
+  .skillbox .hd input[type=number] { width: 70px; }
+  .skillbox .hd .nm { flex: 1; font-size: 13px; }
+  .muted { color: var(--muted); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  pre.cv { white-space: pre-wrap; max-height: 240px; overflow: auto; background: #0b1017; border: 1px solid var(--line); border-radius: 8px; padding: 12px; color: #cfd8e3; font-size: 12px; }
+
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 12px; color: var(--muted); font-size: 13px; }
+  .stats b { color: var(--fg); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { position: sticky; top: 118px; background: var(--panel); z-index: 10; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); white-space: nowrap; }
+  tbody tr.jrow:hover { background: #131924; cursor: pointer; }
+  tbody tr.jrow.open { background: #131b28; }
+  .score { font-weight: 700; font-size: 15px; }
+  .bar { height: 5px; border-radius: 3px; background: #222a36; margin-top: 5px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; }
+  .s-good { color: var(--good); } .s-good > i { background: var(--good); }
+  .s-mid  { color: var(--mid); }  .s-mid  > i { background: var(--mid); }
+  .s-bad  { color: var(--bad); }  .s-bad  > i { background: var(--bad); }
+  .title { font-weight: 600; }
+  .title a { color: var(--fg); text-decoration: none; border-bottom: 1px dotted #3a4658; }
+  .title a:hover { color: var(--accent); border-color: var(--accent); }
+  .co { color: var(--muted); }
+  .pill { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--muted); margin: 2px 3px 0 0; white-space: nowrap; }
+  .pill.src { color: var(--accent); border-color: #23405f; }
+  .pill.near { color: var(--good); border-color: #1d4529; }
+  .pill.fresh { color: var(--mid); border-color: #4a3a12; }
+  .why { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .dist { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .empty { padding: 40px; text-align: center; color: var(--muted); }
+  .legend { color: var(--muted); font-size: 12px; margin-top: 14px; }
+  tr.detail > td { background: #0f1520; padding: 0; border-bottom: 1px solid var(--line); }
+  .detailBox { padding: 16px 20px 20px; display: grid; gap: 18px; grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr); }
+  @media (max-width: 860px) { .detailBox { grid-template-columns: 1fr; } }
+  .detailBox h4 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  .desc { white-space: pre-wrap; color: #cfd8e3; font-size: 13px; max-height: 260px; overflow: auto; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+  .kv .k { color: var(--muted); }
+  .reasons { margin: 0; padding-left: 18px; color: #cfd8e3; font-size: 13px; }
+  .reasons li { margin-bottom: 3px; }
+  .comp { display: grid; gap: 8px; }
+  .comp .row { display: grid; grid-template-columns: 90px 1fr 44px; align-items: center; gap: 8px; font-size: 12px; }
+  .comp .row .lab { color: var(--muted); }
+  .comp .row .track { height: 6px; border-radius: 3px; background: #222a36; overflow: hidden; }
+  .comp .row .track > i { display: block; height: 100%; background: var(--accent); }
+  .comp .row .pc { text-align: right; color: var(--fg); font-variant-numeric: tabular-nums; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .actions a, .actions button { text-decoration: none; }
+  code { background: var(--panel2); padding: 1px 6px; border-radius: 4px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div>
+      <h1>JobRadar <span class="sub">· profil dari CV, crawl per user</span></h1>
+      <div class="meta" id="meta"></div>
+    </div>
+    <div class="tabs">
+      <button class="tab" id="tabWizard">🧭 Wizard</button>
+      <button class="tab" id="tabResults">📊 Hasil</button>
+    </div>
+    <div class="who" id="who"></div>
+  </div>
+</header>
+
+<!-- ================= LOGIN / REGISTER ================= -->
+<div class="wrap" id="authView">
+  <div class="center">
+    <div class="panel">
+      <h2 id="authTitle">Masuk</h2>
+      <p class="hint" id="authHint">Login untuk mengelola profil CV dan hasil crawl Anda sendiri.</p>
+      <div class="alert err" id="authErr"></div>
+      <div class="field" id="nameField" style="display:none">
+        <label>Nama</label>
+        <input type="text" id="authName" autocomplete="name" placeholder="Nama lengkap">
+      </div>
+      <div class="field">
+        <label>Email</label>
+        <input type="email" id="authEmail" autocomplete="email" placeholder="nama@email.com">
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input type="password" id="authPass" autocomplete="current-password" placeholder="minimal 6 karakter">
+      </div>
+      <div class="row">
+        <button class="btn primary" id="authSubmit">Masuk</button>
+      </div>
+      <div class="switch" id="authSwitch"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= WIZARD ================= -->
+<div class="wrap hidden" id="wizardView">
+  <div class="stepper" id="stepper"></div>
+  <div id="stepBody"></div>
+</div>
+
+<!-- ================= RESULTS ================= -->
+<div class="wrap hidden" id="resultsView">
+  <div class="cards" id="cards"></div>
+  <div class="sources" id="sources"></div>
+  <div class="controls">
+    <div><label>Cari (judul / perusahaan / area)</label><input type="text" id="q" placeholder="mis. export import, freight"></div>
+    <div><label>Portal</label><select id="source"><option value="">semua portal</option></select></div>
+    <div><label>Skor minimum: <span class="val" id="minScoreVal">0</span></label><input type="range" id="minScore" min="0" max="100" value="0" step="1"></div>
+    <div><label>Jarak maksimum: <span class="val" id="maxDistVal">semua</span></label><input type="range" id="maxDist" min="1" max="60" value="60" step="1"></div>
+    <div><label>Urutkan</label>
+      <select id="sort">
+        <option value="score">Skor tertinggi</option>
+        <option value="dist">Jarak terdekat</option>
+        <option value="fresh">Paling baru</option>
+        <option value="title">Judul A→Z</option>
+      </select>
+    </div>
+    <div><label>Tampilkan</label><select id="linked"><option value="0">semua</option><option value="1">hanya yang punya link</option></select></div>
+    <div><label>&nbsp;</label><button class="btn" id="exportBtn">⬇ Unduh CSV (hasil filter)</button></div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div id="tableWrap"></div>
+  <div class="legend">
+    Klik baris untuk melihat detail: deskripsi, rincian skor tiap komponen, gaji, tipe kerja, dan link asli lowongan.
+    Skor = gabungan kecocokan judul, skill, sektor, jarak ke titik pusat, level, dan kesegaran posting.
+  </div>
+</div>
+
+<script>
+/* =========================================================================
+ * State
+ * ====================================================================== */
+const state = {
+  auth: false, user: null, profile: null, warnings: [],
+  step: 1, maxStep: 1, cvText: '',
+  jobs: null, rows: [], visible: [], open: new Set(),
+  run: null, timer: null,
+};
+const COMPONENTS = [
+  ['title', 'Judul'], ['skills', 'Skill'], ['sector', 'Sektor'],
+  ['location', 'Lokasi'], ['seniority', 'Level'], ['freshness', 'Kesegaran'],
+];
+const STEPS = [
+  { n: 1, t: 'Unggah CV' },
+  { n: 2, t: 'Profil' },
+  { n: 3, t: 'Lokasi & radius' },
+  { n: 4, t: 'Cek data' },
+  { n: 5, t: 'Jalankan crawl' },
+];
+
+/* =========================================================================
+ * Small helpers
+ * ====================================================================== */
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function num(v) { return (v === null || v === undefined || v === '') ? null : Number(v); }
+function el(id) { return document.getElementById(id); }
+function lines(text) { return String(text || '').split('\n').map(s => s.trim()).filter(Boolean); }
+function show(id, on) { el(id).classList.toggle('hidden', !on); }
+function flash(id, message, kind = 'err') {
+  const node = el(id);
+  if (!message) { node.classList.remove('show'); node.textContent = ''; return; }
+  node.className = 'alert ' + kind + ' show';
+  node.textContent = message;
+}
+
+async function api(path, { method = 'GET', body, headers } = {}) {
+  const opts = { method, headers: { ...(headers || {}) }, cache: 'no-store' };
+  if (body !== undefined) {
+    opts.body = typeof body === 'string' || body instanceof ArrayBuffer || body instanceof Uint8Array
+      ? body : JSON.stringify(body);
+    if (!(body instanceof ArrayBuffer) && !(body instanceof Uint8Array)) {
+      opts.headers['Content-Type'] = 'application/json';
+    }
+  }
+  const res = await fetch(path, opts);
+  const text = await res.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text }; }
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+/* =========================================================================
+ * Boot
+ * ====================================================================== */
+async function boot() {
+  let me;
+  try { me = await api('/api/me'); } catch (err) { me = { auth: false }; }
+  state.auth = !!me.auth;
+
+  if (!state.auth) {
+    // Single-user fallback: no accounts configured, results only.
+    el('tabWizard').classList.add('hidden');
+    el('who').innerHTML = '<span class="muted">mode single-user</span>';
+    showTab('results');
+    loadJobs();
+    return;
+  }
+  if (!me.user) { showAuth(); return; }
+  state.user = me.user;
+  state.profile = me.profile;
+  state.warnings = me.warnings || [];
+  enterApp(me);
+}
+
+function enterApp(me) {
+  el('who').innerHTML =
+    `<span>👤 ${esc(me.user.name || me.user.email)}</span>` +
+    `<button class="btn" id="logoutBtn">Keluar</button>`;
+  el('logoutBtn').onclick = doLogout;
+  show('authView', false);
+  el('tabWizard').classList.remove('hidden');
+  el('tabResults').classList.remove('hidden');
+  if (!state.profile && !me.has_jobs) { showTab('wizard'); goStep(1); }
+  else if (me.has_jobs) { showTab('results'); loadJobs(); }
+  else { showTab('wizard'); goStep(state.profile ? 2 : 1); }
+}
+
+/* =========================================================================
+ * Auth
+ * ====================================================================== */
+let authMode = 'login';
+function showAuth() {
+  show('authView', true);
+  show('wizardView', false);
+  show('resultsView', false);
+  el('who').innerHTML = '';
+  setAuthMode('login');
+}
+function setAuthMode(mode) {
+  authMode = mode;
+  const login = mode === 'login';
+  el('authTitle').textContent = login ? 'Masuk' : 'Daftar';
+  el('authHint').textContent = login
+    ? 'Login untuk mengelola profil CV dan hasil crawl Anda sendiri.'
+    : 'Buat akun — setiap user punya profil, cache, dan hasil crawl sendiri.';
+  el('authSubmit').textContent = login ? 'Masuk' : 'Daftar';
+  el('nameField').style.display = login ? 'none' : '';
+  el('authSwitch').innerHTML = login
+    ? 'Belum punya akun? <a id="switchLink">Daftar</a>'
+    : 'Sudah punya akun? <a id="switchLink">Masuk</a>';
+  el('switchLink').onclick = () => setAuthMode(login ? 'register' : 'login');
+  flash('authErr', '');
+}
+
+async function submitAuth() {
+  const email = el('authEmail').value.trim();
+  const password = el('authPass').value;
+  const name = el('authName').value.trim();
+  if (!email || !password) { flash('authErr', 'Email dan password wajib diisi.'); return; }
+  try {
+    const path = authMode === 'login' ? '/api/login' : '/api/register';
+    const body = authMode === 'login' ? { email, password } : { email, password, name };
+    await api(path, { method: 'POST', body });
+    await boot();
+  } catch (err) {
+    flash('authErr', err.message);
+  }
+}
+
+async function doLogout() {
+  try { await api('/api/logout', { method: 'POST', body: {} }); } catch {}
+  state.user = null; state.profile = null;
+  location.reload();
+}
+
+/* =========================================================================
+ * Tabs
+ * ====================================================================== */
+function showTab(which) {
+  const wizard = which === 'wizard';
+  show('wizardView', wizard);
+  show('resultsView', !wizard);
+  el('tabWizard').classList.toggle('active', wizard);
+  el('tabResults').classList.toggle('active', !wizard);
+  if (!wizard && !state.jobs) loadJobs();
+}
+
+/* =========================================================================
+ * Wizard
+ * ====================================================================== */
+function goStep(n) {
+  if (n > state.maxStep) n = state.maxStep;
+  state.step = Math.max(1, Math.min(5, n));
+  renderStepper();
+  if (state.step === 1) renderStep1();
+  else if (state.step === 2) renderStep2();
+  else if (state.step === 3) renderStep3();
+  else if (state.step === 4) renderStep4();
+  else renderStep5();
+}
+function unlock(n) { state.maxStep = Math.max(state.maxStep, n); }
+
+function renderStepper() {
+  el('stepper').innerHTML = STEPS.map(s => {
+    const cls = [s.n === state.step ? 'active' : '', s.n < state.step ? 'done' : '', s.n > state.maxStep ? 'locked' : ''].join(' ');
+    return `<div class="step ${cls}" data-step="${s.n}"><div class="n">Langkah ${s.n}</div><div class="t">${esc(s.t)}</div></div>`;
+  }).join('');
+}
+el('stepper').addEventListener('click', ev => {
+  const card = ev.target.closest('.step'); if (!card) return;
+  const n = Number(card.getAttribute('data-step'));
+  if (n <= state.maxStep) goStep(n);
+});
+
+/* ---- Step 1: upload CV */
+function renderStep1() {
+  const hasProfile = !!state.profile;
+  el('stepBody').innerHTML = `
+    <div class="panel">
+      <h2>1 · Unggah CV</h2>
+      <p class="hint">CV (PDF) diubah menjadi profil: judul target, skill, keyword, dan pengalaman.
+      Anda selalu bisa mengoreksinya di langkah berikutnya.${hasProfile ? ' Profil lama Anda akan ditimpa setelah disimpan.' : ''}</p>
+      <div class="alert err" id="cvErr"></div>
+      <div class="grid2">
+        <div>
+          <label>Berkas CV (PDF atau .txt)</label>
+          <input type="file" id="cvFile" accept=".pdf,.txt,application/pdf,text/plain">
+          <div class="row" style="margin-top:10px">
+            <button class="btn primary" id="cvUpload">Ekstrak dari berkas</button>
+          </div>
+        </div>
+        <div>
+          <label>Atau tempel teks CV</label>
+          <textarea id="cvText" rows="5" placeholder="Tempel isi CV di sini..."></textarea>
+          <div class="row" style="margin-top:10px">
+            <button class="btn" id="cvPaste">Ekstrak dari teks</button>
+          </div>
+        </div>
+      </div>
+      <div id="cvResult"></div>
+    </div>`;
+  el('cvUpload').onclick = uploadCvFile;
+  el('cvPaste').onclick = () => {
+    const text = el('cvText').value.trim();
+    if (!text) { flash('cvErr', 'Teks CV masih kosong.'); return; }
+    sendCv(new TextEncoder().encode(text), 'text/plain');
+  };
+  if (hasProfile) {
+    el('cvResult').innerHTML =
+      `<div class="alert ok show" style="margin-top:14px">Profil sudah ada: <b>${esc(state.profile.name)}</b>. ` +
+      `Unggah CV baru untuk menggantinya, atau langsung lanjut.</div>` +
+      `<div class="row" style="margin-top:10px"><button class="btn" id="cvSkip">Lanjut ke profil →</button></div>`;
+    el('cvSkip').onclick = () => { unlock(2); goStep(2); };
+  }
+}
+async function uploadCvFile() {
+  const file = el('cvFile').files[0];
+  if (!file) { flash('cvErr', 'Pilih berkas dulu.'); return; }
+  const buf = await file.arrayBuffer();
+  sendCv(new Uint8Array(buf), file.type || 'application/pdf', file.name);
+}
+async function sendCv(bytes, type, name = 'cv') {
+  flash('cvErr', '');
+  el('cvResult').innerHTML = '<div class="muted" style="margin-top:12px">Mengekstrak…</div>';
+  try {
+    const res = await api('/api/cv', {
+      method: 'POST', body: bytes,
+      headers: { 'Content-Type': type, 'X-Filename': name },
+    });
+    state.profile = res.profile;
+    state.cvText = res.text || '';
+    unlock(2);
+    el('cvResult').innerHTML = `
+      <div class="alert ok show" style="margin-top:14px">Terbaca ${res.chars} karakter (${esc(res.source)}).
+        Lanjutkan untuk memeriksa profil.</div>
+      <div class="row" style="margin-top:6px"><button class="btn" id="cvSkip">Lanjut ke profil →</button></div>
+      <details style="margin-top:10px"><summary class="muted">Lihat teks CV yang terbaca</summary>
+        <pre class="cv">${esc(state.cvText)}</pre></details>`;
+    el('cvSkip').onclick = () => goStep(2);
+  } catch (err) {
+    el('cvResult').innerHTML = '';
+    flash('cvErr', err.message);
+  }
+}
+
+/* ---- Step 2: profile */
+function renderStep2() {
+  const p = state.profile;
+  if (!p) { el('stepBody').innerHTML = '<div class="panel"><div class="empty">Unggah CV dulu di langkah 1.</div></div>'; return; }
+  const groups = (p.skill_groups || []).map((g, i) => `
+    <div class="skillbox" data-group="${i}">
+      <div class="hd">
+        <input class="nm" type="text" value="${esc(g.name)}" data-f="name">
+        <label class="muted" style="margin:0">bobot</label>
+        <input type="number" step="0.5" min="0" value="${esc(g.weight)}" data-f="weight">
+      </div>
+      <label>terms (pisahkan dengan koma)</label>
+      <input type="text" value="${esc((g.terms || []).join(', '))}" data-f="terms">
+    </div>`).join('');
+  const modes = ['onsite', 'hybrid', 'remote'];
+  const modeBoxes = modes.map(m =>
+    `<label style="display:inline-flex; gap:6px; align-items:center; text-transform:none; margin-right:14px">
+       <input type="checkbox" value="${m}" ${(p.work_modes || []).includes(m) ? 'checked' : ''} data-mode> ${m}</label>`).join('');
+
+  el('stepBody').innerHTML = `
+    <div class="panel">
+      <h2>2 · Periksa & sunting profil</h2>
+      <p class="hint">Profil inilah yang dipakai mesin ranking. Sesuaikan jika ada yang salah baca.</p>
+      <div class="alert err" id="pErr"></div>
+      <div class="grid2">
+        <div class="field"><label>Nama</label><input type="text" id="pName" value="${esc(p.name)}"></div>
+        <div class="field"><label>Headline</label><input type="text" id="pHeadline" value="${esc(p.headline)}"></div>
+        <div class="field"><label>Pengalaman (tahun)</label><input type="number" step="0.1" min="0" id="pYears" value="${esc(p.years_experience)}"></div>
+        <div class="field"><label>Seniority</label>
+          <select id="pSeniority">${['entry','junior','mid','senior'].map(s => `<option value="${s}" ${p.seniority === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>Judul target utama (satu per baris)</label><textarea id="pPrimary">${esc((p.titles_primary || []).join('\n'))}</textarea></div>
+        <div class="field"><label>Judul sekunder (satu per baris)</label><textarea id="pSecondary">${esc((p.titles_secondary || []).join('\n'))}</textarea></div>
+      </div>
+      <div class="field"><label>Judul yang dikecualikan (satu per baris)</label><textarea id="pExclude" rows="3">${esc((p.titles_exclude || []).join('\n'))}</textarea></div>
+      <div class="field"><label>Keyword pencarian (satu per baris, dikirim ke portal)</label><textarea id="pKeywords" rows="4">${esc((p.keywords || []).join('\n'))}</textarea></div>
+      <div class="field"><label>Kelompok skill</label>${groups || '<div class="muted">tidak ada</div>'}</div>
+      <div class="field"><label>Sistem kerja</label><div>${modeBoxes}</div></div>
+      <div class="row">
+        <button class="btn primary" id="pSave">Simpan profil & lanjut →</button>
+        <button class="btn" id="pBack">← Unggah CV</button>
+      </div>
+      <div id="pFeedback"></div>
+    </div>`;
+  el('pSave').onclick = saveProfile;
+  el('pBack').onclick = () => goStep(1);
+}
+
+function collectProfile() {
+  const base = state.profile || {};
+  const skillGroups = [...document.querySelectorAll('.skillbox')].map(box => ({
+    name: box.querySelector('[data-f=name]').value.trim() || 'skill',
+    weight: Number(box.querySelector('[data-f=weight]').value) || 1.0,
+    terms: box.querySelector('[data-f=terms]').value.split(',').map(s => s.trim()).filter(Boolean),
+  }));
+  const modes = [...document.querySelectorAll('[data-mode]')].filter(c => c.checked).map(c => c.value);
+  return {
+    ...base,
+    name: el('pName').value.trim(),
+    headline: el('pHeadline').value.trim(),
+    years_experience: Number(el('pYears').value) || 0,
+    seniority: el('pSeniority').value,
+    titles_primary: lines(el('pPrimary').value),
+    titles_secondary: lines(el('pSecondary').value),
+    titles_exclude: lines(el('pExclude').value),
+    keywords: lines(el('pKeywords').value),
+    skill_groups: skillGroups,
+    work_modes: modes.length ? modes : ['onsite'],
+    center: base.center || { label: 'Cawang, Jakarta Timur', lat: -6.2430, lon: 106.8680, radius_km: 12.0 },
+  };
+}
+
+async function saveProfile() {
+  flash('pErr', '');
+  const profile = collectProfile();
+  try {
+    const res = await api('/api/profile', { method: 'POST', body: { profile } });
+    state.profile = res.profile;
+    state.warnings = res.warnings || [];
+    unlock(3);
+    el('pFeedback').innerHTML = warningsHtml(state.warnings) +
+      '<div class="alert ok show" style="margin-top:8px">Profil tersimpan.</div>';
+    setTimeout(() => goStep(3), 400);
+  } catch (err) { flash('pErr', err.message); }
+}
+
+function warningsHtml(warnings) {
+  if (!warnings || !warnings.length) return '<div class="alert ok show" style="margin-top:8px">Tidak ada peringatan.</div>';
+  const items = warnings.map(w =>
+    `<div class="chk ${w.level === 'error' ? 'fail' : 'warn'}"><span class="badge">${w.level === 'error' ? 'error' : 'perhatian'}</span>` +
+    `<span class="txt"><b>${esc(w.field)}</b> — ${esc(w.message)}</span></div>`).join('');
+  return `<div class="list">${items}</div>`;
+}
+
+/* ---- Step 3: location & radius */
+function renderStep3() {
+  const c = (state.profile && state.profile.center) || { label: 'Cawang, Jakarta Timur', lat: -6.2430, lon: 106.8680, radius_km: 12 };
+  el('stepBody').innerHTML = `
+    <div class="panel">
+      <h2>3 · Lokasi & radius</h2>
+      <p class="hint">Titik pusat & radius menentukan jarak maksimum lowongan. Ketik nama area (mis. "Tebet")
+      atau koordinat langsung; cek dulu area apa saja yang tercakup.</p>
+      <div class="alert err" id="locErr"></div>
+      <div class="grid2">
+        <div class="field"><label>Nama area / alamat titik pusat</label><input type="text" id="locLabel" value="${esc(c.label)}"></div>
+        <div class="field"><label>Latitude</label><input type="number" step="0.0001" id="locLat" value="${esc(c.lat)}"></div>
+        <div class="field"><label>Longitude</label><input type="number" step="0.0001" id="locLon" value="${esc(c.lon)}"></div>
+        <div class="field"><label>Radius: <span class="val" id="radiusVal">${esc(c.radius_km)}</span> km</label>
+          <input type="range" id="locRadius" min="1" max="60" step="1" value="${esc(c.radius_km)}"></div>
+      </div>
+      <div class="row">
+        <button class="btn" id="locCheck">Cek area dalam radius</button>
+        <button class="btn primary" id="locSave">Simpan lokasi & lanjut →</button>
+        <button class="btn" id="locBack">← Profil</button>
+      </div>
+      <div id="areaOut"></div>
+    </div>`;
+  el('locRadius').oninput = () => el('radiusVal').textContent = el('locRadius').value;
+  el('locCheck').onclick = checkAreas;
+  el('locSave').onclick = saveLocation;
+  el('locBack').onclick = () => goStep(2);
+  if ((c.label || '').trim()) checkAreas();
+}
+
+async function checkAreas() {
+  const label = el('locLabel').value.trim();
+  const lat = el('locLat').value;
+  const lon = el('locLon').value;
+  const radius = el('locRadius').value;
+  el('areaOut').innerHTML = '<div class="muted" style="margin-top:12px">Menghitung…</div>';
+  try {
+    const qs = new URLSearchParams();
+    if (label) qs.set('label', label);
+    if (lat) qs.set('lat', lat);
+    if (lon) qs.set('lon', lon);
+    qs.set('radius', radius);
+    const res = await api('/api/areas?' + qs.toString());
+    if (res.center && res.center.lat !== undefined && !lat) {
+      el('locLat').value = res.center.lat; el('locLon').value = res.center.lon;
+      if (res.center.label) el('locLabel').value = res.center.label;
+    }
+    const areas = res.areas || [];
+    el('areaOut').innerHTML = areas.length
+      ? `<div class="muted" style="margin-top:12px">${areas.length} area dalam ${res.radius_km} km:</div>
+         <div class="areas">${areas.map(a => `<span class="area">${esc(a.label)} <b>${a.distance_km} km</b></span>`).join('')}</div>`
+      : '<div class="alert err show" style="margin-top:12px">Tidak ada area terdeteksi dalam radius ini. Perbesar radius atau ganti titik pusat.</div>';
+  } catch (err) {
+    el('areaOut').innerHTML = `<div class="alert err show" style="margin-top:12px">${esc(err.message)}</div>`;
+  }
+}
+
+async function saveLocation() {
+  flash('locErr', '');
+  try {
+    const res = await api('/api/location', {
+      method: 'POST',
+      body: {
+        label: el('locLabel').value.trim(),
+        lat: Number(el('locLat').value),
+        lon: Number(el('locLon').value),
+        radius_km: Number(el('locRadius').value),
+      },
+    });
+    state.profile.center = res.center;
+    state.warnings = res.warnings || [];
+    unlock(4);
+    goStep(4);
+  } catch (err) { flash('locErr', err.message); }
+}
+
+/* ---- Step 4: preflight */
+function renderStep4() {
+  el('stepBody').innerHTML = `
+    <div class="panel">
+      <h2>4 · Cek data per langkah</h2>
+      <p class="hint">Cek semua sudah lengkap sebelum crawl dijalankan. Cek lokal selalu gratis;
+      opsi probe mengirim satu request ringan ke tiap portal untuk memastikan tidak mati.</p>
+      <div class="row">
+        <label style="display:inline-flex; gap:6px; align-items:center; text-transform:none; margin:0">
+          <input type="checkbox" id="pfLive"> sertakan probe portal (1 request/portal)</label>
+        <button class="btn primary" id="pfRun">Jalankan cek</button>
+        <button class="btn" id="pfBack">← Lokasi</button>
+      </div>
+      <div id="pfOut"></div>
+    </div>`;
+  el('pfRun').onclick = runPreflight;
+  el('pfBack').onclick = () => goStep(3);
+  runPreflight();
+}
+
+async function runPreflight() {
+  const live = el('pfLive').checked;
+  el('pfOut').innerHTML = '<div class="muted" style="margin-top:14px">Memeriksa…</div>';
+  try {
+    const res = await api('/api/preflight', { method: 'POST', body: { live } });
+    const rows = (res.checks || []).map(c => `
+      <div class="chk ${c.status}"><span class="badge">${c.status}</span>
+        <span class="txt"><b>${esc(c.label)}</b> — ${esc(c.detail)}</span></div>`).join('');
+    el('pfOut').innerHTML = `<div class="list">${rows}</div>` +
+      (res.ok
+        ? '<div class="alert ok show" style="margin-top:12px">Semua siap. Anda bisa menjalankan crawl.</div>'
+        : '<div class="alert err show" style="margin-top:12px">Masih ada yang perlu diperbaiki sebelum crawl.</div>') +
+      (res.ok ? '<div class="row" style="margin-top:10px"><button class="btn primary" id="pfNext">Lanjut ke crawl →</button></div>' : '');
+    if (res.ok) { unlock(5); el('pfNext').onclick = () => goStep(5); }
+  } catch (err) {
+    el('pfOut').innerHTML = `<div class="alert err show" style="margin-top:12px">${esc(err.message)}</div>`;
+  }
+}
+
+/* ---- Step 5: run crawl */
+async function renderStep5() {
+  let sources = [];
+  try { sources = (await api('/api/sources')).sources || []; } catch {}
+  const enabled = sources.filter(s => s.enabled || s.risk === 'high');
+  const boxes = enabled.map(s =>
+    `<label style="display:inline-flex; gap:6px; align-items:center; text-transform:none; margin-right:14px">
+       <input type="checkbox" value="${esc(s.id)}" ${s.enabled ? 'checked' : ''} data-src> ${esc(s.name)}${s.risk !== 'low' ? ' ⚠' : ''}</label>`).join('');
+  el('stepBody').innerHTML = `
+    <div class="panel">
+      <h2>5 · Jalankan crawl</h2>
+      <p class="hint">Crawl berjalan di latar belakang; halaman ini memantau sampai selesai.</p>
+      <div class="alert err" id="runErr"></div>
+      <div class="field"><label>Portal</label><div>${boxes || '<span class="muted">tidak ada</span>'}</div></div>
+      <div class="grid2">
+        <div class="field"><label>Keyword per portal</label><input type="number" id="rKw" min="1" max="20" value="${(state.profile.keywords || []).length || 5}"></div>
+        <div class="field"><label>Halaman per keyword</label><input type="number" id="rPages" min="1" max="10" value="1"></div>
+        <div class="field"><label>Skor minimum</label><input type="number" id="rMin" min="0" max="100" value="0"></div>
+      </div>
+      <div class="row">
+        <label style="display:inline-flex; gap:6px; align-items:center; text-transform:none; margin:0"><input type="checkbox" id="rRefresh"> abaikan cache</label>
+        <label style="display:inline-flex; gap:6px; align-items:center; text-transform:none; margin:0"><input type="checkbox" id="rRisky"> aktifkan portal berisiko</label>
+        <label style="display:inline-flex; gap:6px; align-items:center; text-transform:none; margin:0"><input type="checkbox" id="rFar"> simpan yang di luar radius</label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" id="runBtn">🚀 Mulai crawl</button>
+        <button class="btn" id="runBack">← Cek data</button>
+      </div>
+      <div id="runOut"></div>
+    </div>`;
+  el('runBtn').onclick = startRun;
+  el('runBack').onclick = () => goStep(4);
+  if (state.run && state.run.status === 'running') pollRun();
+}
+
+async function startRun() {
+  flash('runErr', '');
+  const sources = [...document.querySelectorAll('[data-src]')].filter(c => c.checked).map(c => c.value);
+  const body = {
+    sources: sources.length ? sources : null,
+    max_keywords: Number(el('rKw').value) || 5,
+    max_pages: Number(el('rPages').value) || 1,
+    min_score: Number(el('rMin').value) || 0,
+    refresh: el('rRefresh').checked,
+    allow_risky: el('rRisky').checked,
+    include_far: el('rFar').checked,
+  };
+  try {
+    await api('/api/run', { method: 'POST', body });
+    el('runBtn').disabled = true;
+    pollRun();
+  } catch (err) { flash('runErr', err.message); }
+}
+
+function pollRun() {
+  if (state.timer) clearInterval(state.timer);
+  const tick = async () => {
+    let res;
+    try { res = await api('/api/run'); } catch { return; }
+    state.run = res;
+    renderRunStatus();
+    if (res.status === 'done' || res.status === 'error') {
+      clearInterval(state.timer); state.timer = null;
+      el('runBtn').disabled = false;
+      if (res.status === 'done') setTimeout(() => { state.jobs = null; showTab('results'); loadJobs(); }, 900);
+    }
+  };
+  tick();
+  state.timer = setInterval(tick, 1500);
+}
+
+function renderRunStatus() {
+  const r = state.run || {};
+  const out = el('runOut');
+  if (!r.status || r.status === 'idle') { out.innerHTML = ''; return; }
+  if (r.status === 'running') {
+    out.innerHTML = `<div class="alert ok show" style="margin-top:14px">⏳ ${esc(r.phase || 'berjalan')}…
+      ${r.elapsed ? r.elapsed.toFixed(0) + 's' : ''}. Jangan tutup halaman ini.</div>`;
+    return;
+  }
+  if (r.status === 'error') {
+    out.innerHTML = `<div class="alert err show" style="margin-top:14px">Crawl gagal: ${esc(r.error)}</div>`;
+    return;
+  }
+  const notes = (r.notes || []).map(n => `<span>• ${esc(n)}</span>`).join(' ');
+  out.innerHTML = `<div class="alert ok show" style="margin-top:14px">✅ Selesai: ${r.jobs ?? 0} lowongan
+    (${(r.seconds ?? 0).toFixed(1)}s). <a id="toResults">Lihat hasil →</a></div>
+    <div class="notes">${notes}</div>`;
+  const link = el('toResults');
+  if (link) link.onclick = () => { state.jobs = null; showTab('results'); loadJobs(); };
+}
+
+/* =========================================================================
+ * Results (existing ranking table)
+ * ====================================================================== */
+function scoreClass(v) { return v >= 70 ? 's-good' : v >= 50 ? 's-mid' : 's-bad'; }
+function fmtDist(v) { const n = num(v); return n === null ? '—' : n.toFixed(1) + ' km'; }
+function fmtPosted(j) {
+  if (j.posted_days !== null && j.posted_days !== undefined) {
+    const d = Number(j.posted_days);
+    if (d < 1) return 'hari ini';
+    if (d < 30) return Math.round(d) + ' hari lalu';
+    return Math.round(d / 30) + ' bln lalu';
+  }
+  return j.posted_raw || '—';
+}
+function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } }
+
+async function loadJobs() {
+  el('tableWrap').innerHTML = '<div class="empty">Memuat…</div>';
+  let data;
+  try { data = await api('/api/jobs'); }
+  catch (err) {
+    el('tableWrap').innerHTML = `<div class="empty">Gagal memuat data: ${esc(err.message)}</div>`;
+    return;
+  }
+  state.jobs = data;
+  const meta = data.meta || {};
+  el('meta').innerHTML =
+    `<span>profil: <b>${esc(meta.profile || '—')}</b></span>` +
+    `<span>pusat: <b>${esc(meta.center || '—')}</b></span>` +
+    `<span>radius: <b>${esc(meta.radius_km ?? '—')} km</b></span>` +
+    `<span>dibuat: <b>${esc(meta.generated_at || '—')}</b></span>`;
+  el('notes').innerHTML = (meta.notes || []).map(n => `<span>• ${esc(n)}</span>`).join('');
+
+  const srcSel = el('source');
+  srcSel.innerHTML = '<option value="">semua portal</option>';
+  [...new Set((data.jobs || []).map(j => j.source))].sort().forEach(s => {
+    const o = document.createElement('option'); o.value = s; o.textContent = s; srcSel.appendChild(o);
+  });
+  renderSources();
+  state.rows = data.jobs || [];
+  if (data.error) el('tableWrap').innerHTML = `<div class="empty">${esc(data.error)}</div>`;
+  render();
+}
+
+function renderSources() {
+  const reports = (state.jobs && state.jobs.sources) || [];
+  el('sources').innerHTML = reports.map(r => {
+    const label = r.ok ? 'ok' : ((r.message || '').startsWith('gagal') || (r.message || '').startsWith('diblokir')) ? 'gagal' : 'kosong';
+    return `<span class="srcchip"><span class="dot ${label}"></span><b>${esc(r.name || r.source)}</b>` +
+      `<span class="n">${r.jobs_found ?? 0} lowongan</span></span>`;
+  }).join('');
+}
+
+function renderCards(rows) {
+  const total = state.rows.length;
+  const avg = rows.length ? (rows.reduce((a, r) => a + r.score, 0) / rows.length) : 0;
+  const dists = rows.map(r => num(r.distance_km)).filter(v => v !== null);
+  const fresh = rows.filter(r => num(r.posted_days) !== null && r.posted_days <= 3).length;
+  const linked = rows.filter(r => r.url).length;
+  const cards = [
+    ['Lowongan tampil', `${rows.length}<small> / ${total}</small>`],
+    ['Skor rata-rata', avg.toFixed(1)],
+    ['Terdekat', dists.length ? Math.min(...dists).toFixed(1) + ' km' : '—'],
+    ['Baru (≤3 hari)', fresh],
+    ['Ada link', `${linked}<small> / ${rows.length}</small>`],
+  ];
+  el('cards').innerHTML = cards.map(([k, v]) => `<div class="card"><div class="k">${esc(k)}</div><div class="v">${v}</div></div>`).join('');
+}
+
+function filterRows() {
+  const q = el('q').value.trim().toLowerCase();
+  const src = el('source').value;
+  const minScore = Number(el('minScore').value);
+  const maxDist = Number(el('maxDist').value);
+  const linkedOnly = el('linked').value === '1';
+  const sort = el('sort').value;
+  let rows = state.rows.filter(j => {
+    if (j.score < minScore) return false;
+    if (src && j.source !== src) return false;
+    if (linkedOnly && !j.url) return false;
+    const d = num(j.distance_km);
+    if (d === null) { if (maxDist < 60) return false; }
+    else if (d > maxDist) return false;
+    if (q) {
+      const hay = `${j.title} ${j.company} ${j.area} ${j.location_raw} ${j.description || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  if (sort === 'score') rows.sort((a, b) => b.score - a.score);
+  else if (sort === 'dist') rows.sort((a, b) => (num(a.distance_km) ?? 1e9) - (num(b.distance_km) ?? 1e9));
+  else if (sort === 'fresh') rows.sort((a, b) => (num(a.posted_days) ?? 1e9) - (num(b.posted_days) ?? 1e9));
+  else if (sort === 'title') rows.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+  return rows;
+}
+
+function render() {
+  const rows = filterRows();
+  state.visible = rows;
+  renderCards(rows);
+  const avgDist = rows.length
+    ? (rows.map(r => num(r.distance_km)).filter(v => v !== null).reduce((a, b, _, arr) => a + b / arr.length, 0) || 0).toFixed(1)
+    : '0.0';
+  el('stats').innerHTML =
+    `<span>ditampilkan: <b>${rows.length}</b> dari <b>${state.rows.length}</b></span>` +
+    (rows.length ? `<span>skor tertinggi: <b>${Math.max(...rows.map(r => r.score)).toFixed(1)}</b></span>` : '') +
+    (rows.length ? `<span>rata-rata jarak: <b>${avgDist} km</b></span>` : '');
+
+  if (!rows.length) {
+    el('tableWrap').innerHTML = '<div class="empty">Tidak ada lowongan yang cocok dengan filter ini.</div>';
+    return;
+  }
+  let html = `<table><thead><tr>
+    <th style="width:38px">#</th><th style="width:78px">Skor</th><th>Posisi &amp; Perusahaan</th>
+    <th style="width:150px">Portal</th><th style="width:170px">Lokasi</th><th style="width:78px">Jarak</th>
+    <th style="width:96px">Diposting</th><th style="width:54px"></th></tr></thead><tbody>`;
+  rows.forEach((j, i) => {
+    const id = `d${i}`;
+    const cls = scoreClass(j.score);
+    const flags = (j.flags || []).map(f => {
+      const c = f === 'dekat' ? 'pill near' : f === 'fresh' ? 'pill fresh' : 'pill';
+      return `<span class="${c}">${esc(f)}</span>`;
+    }).join('');
+    const srcs = [j.source, ...(j.also_on || [])].map(s => `<span class="pill src">${esc(s)}</span>`).join('');
+    const why = (j.reasons || []).length ? `<div class="why">${esc(j.reasons.slice(0, 3).join(' · '))}</div>` : '';
+    const title = j.url
+      ? `<a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">${esc(j.title)}</a>`
+      : esc(j.title);
+    html += `<tr class="jrow ${state.open.has(id) ? 'open' : ''}" data-id="${id}">
+      <td>${i + 1}</td>
+      <td><div class="score ${cls}">${j.score.toFixed(1)}</div><div class="bar ${cls}"><i style="width:${Math.min(100, j.score)}%"></i></div></td>
+      <td><div class="title">${title}</div><div class="co">${esc(j.company || 'perusahaan tidak diketahui')}</div>${flags}${why}</td>
+      <td>${srcs}</td>
+      <td><div>${esc(j.area || j.location_raw || '—')}</div>${j.geo_confidence && j.geo_confidence < 0.8 ? '<span class="pill">area perkiraan</span>' : ''}</td>
+      <td class="dist">${fmtDist(j.distance_km)}</td>
+      <td>${esc(fmtPosted(j))}</td>
+      <td style="color:var(--muted)">${state.open.has(id) ? '▾' : '▸'}</td></tr>`;
+    html += `<tr class="detail" id="${id}" style="display:${state.open.has(id) ? '' : 'none'}"><td colspan="8">${detailHtml(j)}</td></tr>`;
+  });
+  html += '</tbody></table>';
+  el('tableWrap').innerHTML = html;
+}
+
+function detailHtml(j) {
+  const weights = (state.jobs && state.jobs.meta && state.jobs.meta.weights) || {};
+  const breakdown = j.breakdown || {};
+  const comp = COMPONENTS.map(([key, label]) => {
+    const v = breakdown[key];
+    if (v === null || v === undefined) return '';
+    const pct = Math.max(0, Math.min(100, v * 100));
+    const w = weights[key] ? ` · bobot ${Math.round(weights[key] * 100)}%` : '';
+    return `<div class="row"><span class="lab">${label}${w}</span>` +
+      `<span class="track"><i style="width:${pct}%"></i></span><span class="pc">${pct.toFixed(0)}</span></div>`;
+  }).join('');
+  const reasons = (j.reasons || []).length
+    ? `<ul class="reasons">${j.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`
+    : '<div class="co">Tidak ada alasan tercatat.</div>';
+  const kv = [
+    ['Gaji', esc(j.salary_raw || '—')], ['Tipe kerja', esc(j.employment_type || '—')],
+    ['Sistem kerja', esc(j.work_mode || '—')],
+    ['Pengalaman diminta', j.years_required ? `~${Math.round(j.years_required)} tahun` : '—'],
+    ['Lokasi asli', esc(j.location_raw || '—')], ['Area terdeteksi', esc(j.area || '—')],
+    ['Jarak', fmtDist(j.distance_km) + (j.geo_confidence ? ` (keyakinan ${(j.geo_confidence * 100).toFixed(0)}%)` : '')],
+    ['Diposting', esc(fmtPosted(j)) + (j.posted_raw ? ` · ${esc(j.posted_raw)}` : '')],
+    ['Portal', esc([j.source, ...(j.also_on || [])].join(', '))], ['Source ID', esc(j.source_id || '—')],
+  ].map(([k, v]) => `<div class="k">${k}</div><div>${v}</div>`).join('');
+  const linkBtn = j.url
+    ? `<a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">↗ Buka lowongan${hostOf(j.url) ? ' (' + esc(hostOf(j.url)) + ')' : ''}</a>`
+    : `<span class="pill" style="color:var(--bad);border-color:#5a1f1f">link tidak tersedia</span>`;
+  const copyBtn = j.url ? `<button class="btn" data-copy="${esc(j.url)}">⧉ Salin link</button>` : '';
+  const desc = j.description
+    ? `<div class="desc">${esc(j.description)}</div>`
+    : `<div class="co">Deskripsi tidak tersedia dari portal ini — buka lowongan untuk detail lengkap.</div>`;
+  return `<div class="detailBox">
+    <div><h4>Deskripsi</h4>${desc}<h4 style="margin-top:14px">Kenapa cocok</h4>${reasons}</div>
+    <div><h4>Rincian skor (0–100)</h4><div class="comp">${comp || '<span class="co">—</span>'}</div>
+      <h4 style="margin-top:14px">Detail lowongan</h4><div class="kv">${kv}</div>
+      <div class="actions">${linkBtn}${copyBtn}</div></div></div>`;
+}
+
+/* =========================================================================
+ * Results events
+ * ====================================================================== */
+el('tabWizard').addEventListener('click', () => showTab('wizard'));
+el('tabResults').addEventListener('click', () => showTab('results'));
+el('tableWrap').addEventListener('click', ev => {
+  const copy = ev.target.closest('button[data-copy]');
+  if (copy) {
+    ev.stopPropagation();
+    navigator.clipboard?.writeText(copy.getAttribute('data-copy'));
+    copy.textContent = '✓ Tersalin';
+    return;
+  }
+  if (ev.target.closest('a')) return;
+  const row = ev.target.closest('tr.jrow');
+  if (!row) return;
+  const id = row.getAttribute('data-id');
+  if (state.open.has(id)) state.open.delete(id); else state.open.add(id);
+  render();
+});
+['q', 'source', 'minScore', 'maxDist', 'sort', 'linked'].forEach(id => {
+  el(id).addEventListener('input', () => {
+    if (id === 'minScore') el('minScoreVal').textContent = el(id).value;
+    if (id === 'maxDist') el('maxDistVal').textContent = el(id).value >= 60 ? 'semua' : el(id).value + ' km';
+    render();
+  });
+});
+el('exportBtn').addEventListener('click', () => {
+  const cols = ['score','title','company','area','distance_km','posted_days','employment_type','salary_raw','source','url','reasons'];
+  const head = ['Skor','Judul','Perusahaan','Area','Jarak_km','Umur_hari','Tipe','Gaji','Portal','URL','Alasan'];
+  const quote = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const outLines = [head.map(quote).join(',')];
+  state.visible.forEach(j => {
+    outLines.push(cols.map(c => quote(c === 'reasons' ? (j.reasons || []).join(' | ') : j[c])).join(','));
+  });
+  const blob = new Blob([outLines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'jobradar-filtered.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+/* auth events */
+el('authSubmit').addEventListener('click', submitAuth);
+el('authPass').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
+el('authEmail').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
+
+window.addEventListener('beforeunload', () => { if (state.timer) clearInterval(state.timer); });
+
+boot().catch(err => {
+  document.body.insertAdjacentHTML('afterbegin',
+    `<div class="alert err show">Gagal memuat dashboard: ${esc(err.message)}</div>`);
+});
+</script>
+</body>
+</html>

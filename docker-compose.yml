@@ -1,0 +1,25 @@
+# Local development database for the platform.
+#
+#   docker compose up -d db
+#   export DATABASE_URL=postgresql+asyncpg://jobradar:jobradar@127.0.0.1:5433/jobradar
+#
+# Production uses a managed Postgres (see README section "Database").
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: jobradar
+      POSTGRES_PASSWORD: jobradar
+      POSTGRES_DB: jobradar
+    ports:
+      - "5433:5432"
+    volumes:
+      - jobradar_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobradar -d jobradar"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+
+volumes:
+  jobradar_pgdata:

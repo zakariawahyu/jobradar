@@ -1,0 +1,78 @@
+# JobRadar — produksi: Postgres + backend API + web (Next.js).
+#
+# Cara pakai singkat (dari root repo):
+#
+#   cp .env.docker.example .env          # lalu isi nilainya
+#   docker compose -f docker-compose.prod.yml up -d --build
+#   # API  : http://localhost:8000/docs
+#   # Web  : http://localhost:3000
+#
+# Untuk deployment di balik HTTPS, set COOKIE_SECURE=true dan arahkan reverse
+# proxy (Caddy/Nginx/Traefik) ke port web. Lihat backend/README.md dan
+# web/README.md bagian "Deployment".
+#
+# Untuk sekadar database dev, pakai docker-compose.yml (hanya service `db`).
+
+name: jobradar
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-jobradar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-jobradar}
+    volumes:
+      - jobradar_pgdata:/var/lib/postgresql/data
+    # Port DB dibuka ke host untuk inspeksi lewat GUI (DBeaver, pgAdmin, TablePlus).
+    # Sengaja di-bind ke 127.0.0.1 agar tidak terekspos ke jaringan publik;
+    # ganti ke "${DB_PORT:-5432}:5432" bila perlu diakses dari mesin lain.
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jobradar} -d ${POSTGRES_DB:-jobradar}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-jobradar}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-jobradar}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      DATA_DIR: /app/data
+      CONFIG_DIR: /app/config
+      WORKER_ENABLED: "true"
+      # Browser hanya bicara ke origin web (BFF), jadi CORS biasanya tidak perlu.
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # Opsional: aktifkan sumber agregator resmi (JSearch/RapidAPI).
+      JOBRADAR_RAPIDAPI_KEY: ${JOBRADAR_RAPIDAPI_KEY:-}
+    volumes:
+      - jobradar_data:/app/data
+    ports:
+      - "${API_PORT:-8000}:8000"
+
+  web:
+    build:
+      context: ./web
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      # Di dalam jaringan compose, backend bernama `api`.
+      BACKEND_URL: http://api:8000
+      # Set true saat dilayani di balik HTTPS (produksi).
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+
+volumes:
+  jobradar_pgdata:
+  jobradar_data:

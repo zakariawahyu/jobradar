@@ -1,0 +1,25 @@
+# Build context for backend/Dockerfile is the repository ROOT. Keep it lean:
+# only backend/, jobradar/ and config/ are copied into the image.
+
+.git
+.gitignore
+.dockerignore
+
+# Python
+.venv/
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+
+# Node / Next.js (built separately with web/Dockerfile)
+web/
+node_modules/
+
+# Local runtime data (mounted as a volume at run time, never baked in)
+data/
+
+# Tests, docs and personal files
+tests/
+backend/tests/
+*.md
+*.pdf

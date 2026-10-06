@@ -1,0 +1,440 @@
+# ---------------------------------------------------------------------------
+# Konfigurasi portal.
+#
+# Cara membaca bagian `http`:
+#   base_delay     jeda dasar antar request ke domain ini (detik)
+#   max_delay      plafon jeda saat domain ini sedang marah (429/403)
+#   jitter         tambahan acak 0..jitter detik supaya pola tidak seragam
+#   concurrency    request paralel ke domain ini (1 = paling sopan)
+#   cache_ttl      umur cache response (detik). 21600 = 6 jam
+#   circuit_*      breaker: berhenti sebentar setelah N kegagalan berturut
+#
+# Portal `risk: high` sengaja `enabled: false`. Nyalakan dengan --allow-risky.
+# ---------------------------------------------------------------------------
+
+app:
+  cache_path: data/jobradar.sqlite3
+  output_dir: data/out
+
+defaults:
+  base_delay: 5.0
+  max_delay: 120.0
+  jitter: 2.5
+  timeout: 25.0
+  max_retries: 3
+  cache_ttl: 21600
+  concurrency: 1
+  circuit_threshold: 4
+  circuit_cooldown: 180.0
+  respect_retry_after: true
+  use_proxies: false
+  proxies: []
+
+# User-Agent pool. Kosongkan untuk memakai default bawaan JobRadar.
+user_agent_pool:
+  - "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+  - "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+  - "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"
+
+sources:
+  # =======================================================================
+  # 1. KALIBRR — JSON publik paling stabil di daftar ini
+  # =======================================================================
+  - id: kalibrr
+    name: Kalibrr
+    enabled: true
+    risk: low
+    engine: json
+    base_url: https://www.kalibrr.com
+    # Pola URL lowongan Kalibrr yang benar (bukan halaman perusahaan):
+    # /c/<kode-perusahaan>/jobs/<id>/<slug-judul>
+    url_template: https://www.kalibrr.com/c/{company.code}/jobs/{id}/{slug}
+    location_query: Jakarta
+    field_keys:
+      id: ["id"]
+      location: ["google_location.address_components.city", "google_location.address_components.region"]
+      posted: ["created_at", "activation_date"]
+    max_pages: 3
+    pagination: { style: offset, param: offset, size: 20, size_param: limit }
+    endpoints:
+      - url: https://www.kalibrr.com/kjs/job_board/search
+        method: GET
+        note: "job board JSON (endpoint publik)"
+        params:
+          limit: 20
+          offset: "{offset}"
+          text: "{keyword}"
+        item_paths: ["jobs", "data.jobs", "data", "results"]
+      - url: https://www.kalibrr.com/api/v2/job_board/search
+        method: GET
+        note: "fallback API v2"
+        params:
+          limit: 20
+          offset: "{offset}"
+          text: "{keyword}"
+        item_paths: ["jobs", "data"]
+    http:
+      base_delay: 4.0
+      max_delay: 90.0
+      cache_ttl: 21600
+
+  # =======================================================================
+  # 2. DEALLS — Next.js; daftar lowongan ikut ter-render di __NEXT_DATA__
+  #    (state react-query). Halaman /loker menerima ?search=<keyword>.
+  #    API lama (/api/v1/job-vacancies) sudah 404; jangan dipakai lagi.
+  # =======================================================================
+  - id: dealls
+    name: Dealls
+    enabled: true
+    risk: low
+    engine: nextdata
+    base_url: https://dealls.com
+    url_template: https://dealls.com/loker/{slug}~{company.slug}
+    location_query: Jakarta
+    max_pages: 1
+    pagination: { style: page, param: page, size: 20, inject: false }
+    endpoints:
+      - url: https://dealls.com/loker
+        method: GET
+        note: "halaman explore (payload react-query di __NEXT_DATA__)"
+        params:
+          search: "{keyword}"
+        item_paths:
+          - "props.pageProps.dehydratedState.queries.0.state.data.pages.0.docs"
+          - "props.pageProps.dehydratedState.queries.0.state.data.pages"
+          - "props.pageProps.dehydratedState.queries.0.state.data"
+          - "props.pageProps.dehydratedState.queries"
+    field_keys:
+      employment_type: ["employmentTypes"]
+    selectors:
+      # Hanya tautan lowongan asli "<slug>~<slug-perusahaan>"; tanpa pemisah
+      # itu pola ini ikut menangkap tautan kategori (/loker/posisi, dst).
+      link_pattern: "/loker/[A-Za-z0-9_\\-]+~[A-Za-z0-9_\\-]+"
+      container: ["a[href*='/loker/']", "article", "li", "div[class*='card']"]
+      title: ["h2", "h3", "span[class*='title']"]
+      company: ["span[class*='company']", "p[class*='company']", "img[alt]"]
+      location: ["span[class*='location']", "div[class*='location']"]
+      posted: ["span[class*='date']", "time"]
+    http:
+      base_delay: 3.5
+      max_delay: 75.0
+      cache_ttl: 21600
+
+  # =======================================================================
+  # 3. GLINTS — Next.js, data ada di __NEXT_DATA__
+  # =======================================================================
+  - id: glints
+    name: Glints
+    enabled: true
+    risk: medium
+    engine: nextdata
+    base_url: https://glints.com
+    # URL asli Glints: /opportunities/jobs/<slug-judul>/<uuid>. Record tidak
+    # menyimpan slug, jadi slug diambil dari judul lewat token {title_slug}.
+    url_template: https://glints.com/id/opportunities/jobs/{title_slug}/{id}
+    location_query: Jakarta
+    field_keys:
+      id: ["id"]
+      company: ["company.name"]
+      location: ["location.formattedName", "location.name", "city.name"]
+      posted: ["createdAt"]
+    max_pages: 3
+    pagination: { style: page, param: page, size: 20, size_param: limit }
+    endpoints:
+      - url: https://glints.com/id/opportunities/jobs/explore
+        method: GET
+        note: "halaman explore (embedded payload)"
+        params:
+          keyword: "{keyword}"
+          country: ID
+          locationName: Jakarta
+          locationType: CITY
+          sortBy: LATEST
+        item_paths: ["props.pageProps.initialJobs.jobsInPage", "props.pageProps.data.jobs", "props.pageProps.initialJobs", "props.pageProps.data"]
+      - url: https://glints.com/api/v2/jobs/search
+        method: GET
+        note: "API internal v2 (belum terdokumentasi)"
+        params:
+          keyword: "{keyword}"
+          country: ID
+          limit: 20
+          page: "{page}"
+        item_paths: ["data.jobs", "data", "jobs", "results"]
+    selectors:
+      link_pattern: "/opportunities/jobs/"
+      container: ["div[data-testid='job-card']", "article", "div[class*='JobCard']", "li"]
+      title: ["h3", "h2", "a[href*='/opportunities/jobs/']", "span[class*='title']"]
+      company: ["span[class*='company']", "a[href*='/companies/']", "div[class*='company']"]
+      location: ["span[class*='location']", "div[class*='location']", "span[data-testid*='location']"]
+      salary: ["span[class*='salary']"]
+      posted: ["span[class*='date']", "time"]
+    headers:
+      Referer: https://glints.com/id/opportunities/jobs/explore
+    http:
+      base_delay: 7.0
+      max_delay: 150.0
+      jitter: 3.5
+      max_retries: 3
+      cache_ttl: 21600
+
+  # =======================================================================
+  # 4. TECH IN ASIA — SPA (client-rendered), tapi daftar lowongannya diambil
+  #    dari indeks Algolia publik. appId + search-only key terbaca di bundle
+  #    publik https://static.techinasia.com/assets/v5/app.js. Gateway REST
+  #    /habitat/gateway/api/* hanya melayani resource internal (404 untuk
+  #    pencarian), jadi Algolia adalah jalur data yang stabil.
+  # =======================================================================
+  - id: techinasia
+    name: Tech in Asia
+    enabled: true
+    risk: low
+    engine: json
+    base_url: https://www.techinasia.com
+    url_template: https://www.techinasia.com/jobs/{objectID}
+    location_query: Jakarta
+    max_pages: 2
+    pagination: { style: offset, param: page, size: 20, base: 0, inject: false }
+    endpoints:
+      - url: https://219WX3MPV4-dsn.algolia.net/1/indexes/job_postings/query
+        method: POST
+        note: "Algolia index job_postings (search-only key dari bundle publik)"
+        # Presisi vs cakupan: tambahkan &restrictSearchableAttributes=title
+        # pada `params` di bawah kalau ingin hanya judul lowongan yang dicari.
+        # Tanpa itu Algolia juga cocok ke nama perusahaan/deskripsi (mis. query
+        # "logistik" memunculkan seluruh daftar lowongan Deliveree).
+        json_body:
+          params: "query={keyword}&hitsPerPage=20&page={offset}"
+        headers:
+          x-algolia-application-id: "219WX3MPV4"
+          x-algolia-api-key: "b528008a75dc1c4402bfe0d8db8b3f8e"
+          Origin: https://www.techinasia.com
+          Referer: https://www.techinasia.com/
+        item_paths: ["hits"]
+    field_keys:
+      url: ["objectID"]
+    http:
+      base_delay: 1.5
+      max_delay: 20.0
+      jitter: 0.5
+      cache_ttl: 21600
+
+  # =======================================================================
+  # 5. TALENTICS — job board Laravel di jobs.talentics.id. Daftar lowongan
+  #    disajikan /ajaxs/jobs, tapi hanya untuk sesi yang sudah memegang cookie
+  #    + token CSRF dari halaman /jobs. Blok `warmup` mengurus keduanya
+  #    (token diambil dari <meta name="csrf-token">).
+  # =======================================================================
+  - id: talentics
+    name: Talentics
+    enabled: true
+    risk: low
+    engine: json
+    base_url: https://jobs.talentics.id
+    url_template: https://jobs.talentics.id/{organization.slug}/{slug}
+    location_query: Jakarta
+    max_pages: 2
+    pagination: { style: page, param: page, size: 20, base: 1 }
+    warmup:
+      url: https://jobs.talentics.id/jobs
+      csrf_meta: csrf-token
+      csrf_header: X-CSRF-TOKEN
+      extra_headers:
+        X-Requested-With: XMLHttpRequest
+        Referer: https://jobs.talentics.id/jobs
+    endpoints:
+      - url: https://jobs.talentics.id/ajaxs/jobs
+        method: GET
+        note: "JSON daftar lowongan (butuh cookie sesi + token CSRF)"
+        params:
+          search: "{keyword}"
+        item_paths: ["data"]
+    field_keys:
+      company: ["organization_name", "organization.name"]
+      id: ["job_id", "id"]
+      url: ["slug"]
+      employment_type: []
+    http:
+      base_delay: 3.0
+      max_delay: 60.0
+      cache_ttl: 21600
+
+  # =======================================================================
+  # 6. JOBSTREET (SEEK) — API internal; butuh header yang tepat
+  # =======================================================================
+  - id: jobstreet
+    name: JobStreet
+    enabled: true
+    risk: medium
+    engine: json
+    base_url: https://id.jobstreet.com
+    # JobStreet memakai id numerik lowongan, bukan slug.
+    url_template: https://id.jobstreet.com/id/job/{id}
+    location_query: Jakarta
+    field_keys:
+      id: ["id"]
+      location: ["locations.0.label", "locations"]
+      posted: ["listingDate", "listingDateDisplay"]
+      salary: ["salaryLabel"]
+      employment_type: ["workTypes", "workType"]
+      description: ["teaser"]
+    max_pages: 3
+    pagination: { style: page, param: page, size: 20, base: 1 }
+    endpoints:
+      - url: https://id.jobstreet.com/api/jobsearch/v5/search
+        method: GET
+        note: "API v5 (houston)"
+        params:
+          siteKey: ID-Main
+          sourcesystem: houston
+          keywords: "{keyword}"
+          where: Jakarta
+          page: "{page}"
+          pageSize: 20
+        item_paths: ["data", "results", "jobs", "data.jobs"]
+      - url: https://id.jobstreet.com/api/jobsearch/v3/search
+        method: GET
+        note: "API v3 (fallback)"
+        params:
+          siteKey: ID-Main
+          keywords: "{keyword}"
+          where: Jakarta
+          page: "{page}"
+        item_paths: ["data", "results", "jobs"]
+      - url: https://id.jobstreet.com/id/jobs
+        method: GET
+        note: "halaman HTML (fallback embedded JSON)"
+        params:
+          keywords: "{keyword}"
+          where: Jakarta
+          page: "{page}"
+        item_paths: ["props.pageProps.searchResults", "props.pageProps.data"]
+    selectors:
+      link_pattern: "/id/job/[0-9]+|/id/job/[a-z0-9-]+"
+      container: ["article", "div[data-automation*='job']", "li", "div[class*='card']"]
+      title: ["h3", "h2", "a[data-automation='jobTitle']", "span[data-automation='jobTitle']"]
+      company: ["a[data-automation='jobCompany']", "span[data-automation='jobCompany']", "span[class*='company']"]
+      location: ["span[data-automation='jobLocation']", "span[class*='location']", "div[class*='location']"]
+      salary: ["span[data-automation='jobSalary']", "span[class*='salary']"]
+      posted: ["span[data-automation='jobListingDate']", "time", "span[class*='date']"]
+    headers:
+      Accept: application/json, text/plain, */*
+      x-seek-site: ID-Main
+      Referer: https://id.jobstreet.com/id/jobs
+    http:
+      base_delay: 8.0
+      max_delay: 180.0
+      jitter: 4.0
+      cache_ttl: 21600
+
+  # =======================================================================
+  # 7. LINKEDIN — default OFF. ToS melarang scraping; rate limit per-IP ketat.
+  #    Nyalakan hanya dengan --allow-risky setelah membaca README.
+  # =======================================================================
+  - id: linkedin
+    name: LinkedIn
+    enabled: false
+    risk: high
+    engine: html
+    base_url: https://www.linkedin.com
+    location_query: Jakarta Raya, Indonesia
+    max_pages: 2
+    pagination: { style: start, param: start, size: 25, base: 0, inject: false }
+    endpoints:
+      - url: https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search
+        method: GET
+        note: "endpoint guest (HTML fragmen, tanpa login)"
+        params:
+          keywords: "{keyword}"
+          location: Jakarta Raya, Indonesia
+          start: "{offset}"
+          f_TPR: r2592000
+        item_paths: []
+    selectors:
+      container: ["li", "div.base-card", "div.base-search-card"]
+      title: [".base-search-card__title", "h3.base-search-card__title", "h3"]
+      company: [".base-search-card__subtitle", "h4.base-search-card__subtitle", "h4"]
+      location: [".job-search-card__location", "span.job-search-card__location"]
+      link: ["a.base-card__full-link", "a.base-search-card__info", "a"]
+      link_attr: href
+      posted: ["time.job-search-card__listdate", "time.job-search-card__listdate--new", "time"]
+    http:
+      base_delay: 15.0
+      max_delay: 300.0
+      jitter: 6.0
+      max_retries: 2
+      circuit_threshold: 3
+      circuit_cooldown: 420.0
+      cache_ttl: 43200
+
+  # =======================================================================
+  # 8. INDEED — default OFF. Cloudflare + ToS. Nyalakan hanya dgn --allow-risky.
+  # =======================================================================
+  - id: indeed
+    name: Indeed
+    enabled: false
+    risk: high
+    engine: html
+    base_url: https://id.indeed.com
+    location_query: Jakarta
+    max_pages: 2
+    pagination: { style: offset, param: start, size: 10, base: 0, inject: false }
+    endpoints:
+      - url: https://id.indeed.com/jobs
+        method: GET
+        note: "halaman hasil pencarian"
+        params:
+          q: "{keyword}"
+          l: Jakarta
+          start: "{offset}"
+        item_paths: []
+    selectors:
+      container: ["div.job_seen_beacon", "div.slider_container div.cardOutline", "td.resultContent", "li"]
+      title: ["h2.jobTitle span", "h2.jobTitle a span", "[data-testid='jobTitle']", "a.jcs-JobTitle span"]
+      company: ["[data-testid='company-name']", "span.companyName", "div.companyName"]
+      location: ["[data-testid='text-location']", "div.companyLocation", "div[class*='location']"]
+      link: ["h2.jobTitle a", "a.jcs-JobTitle", "a[href*='/viewjob']"]
+      link_attr: href
+      posted: ["span.date", "[data-testid='myJobsStateDate']", "span[class*='date']"]
+    http:
+      base_delay: 20.0
+      max_delay: 420.0
+      jitter: 8.0
+      max_retries: 2
+      circuit_threshold: 3
+      circuit_cooldown: 600.0
+      cache_ttl: 43200
+
+  # =======================================================================
+  # 9. JSEARCH (aggregator) — jalur yang disarankan untuk data LinkedIn/Indeed
+  #    tanpa scraping langsung. Aktif otomatis kalau JOBRADAR_RAPIDAPI_KEY ada.
+  #    Daftar: https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch
+  # =======================================================================
+  - id: jsearch
+    name: JSearch Aggregator
+    enabled: false
+    risk: low
+    requires_env: JOBRADAR_RAPIDAPI_KEY
+    engine: json
+    base_url: https://jsearch.p.rapidapi.com
+    location_query: Jakarta
+    max_pages: 2
+    pagination: { style: page, param: page, size: 10 }
+    endpoints:
+      - url: https://jsearch.p.rapidapi.com/search
+        method: GET
+        note: "aggregator resmi (LinkedIn/Indeed/Glassdoor)"
+        params:
+          query: "{keyword} in Jakarta, Indonesia"
+          page: "{page}"
+          num_pages: 1
+          date_posted: month
+        headers:
+          x-rapidapi-host: jsearch.p.rapidapi.com
+          x-rapidapi-key: "${JOBRADAR_RAPIDAPI_KEY}"
+        item_paths: ["data"]
+    http:
+      base_delay: 1.5
+      max_delay: 20.0
+      jitter: 0.5
+      max_retries: 3
+      cache_ttl: 86400

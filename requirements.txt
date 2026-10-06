@@ -1,0 +1,12 @@
+# JobRadar runtime dependencies.
+#
+# The crawler itself only needs what is already common in most environments
+# (httpx, beautifulsoup4, lxml, pyyaml; rapidfuzz is optional acceleration).
+# pypdf is used solely by the dynamic dashboard to turn an uploaded CV (PDF)
+# into a structured profile. It is optional at runtime: the dashboard degrades
+# to "paste the CV text" mode when it is not installed.
+httpx>=0.24
+beautifulsoup4>=4.11
+lxml>=4.9
+PyYAML>=6.0
+pypdf>=3.9

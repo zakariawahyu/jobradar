@@ -1,0 +1,308 @@
+# ---------------------------------------------------------------------------
+# Templat generik untuk menafsirkan CV yang diunggah pengguna platform.
+#
+# File ini SENGAJA tidak memuat identitas siapa pun: nama, headline, catatan,
+# dan lokasi pribadi semuanya kosong/netral. Isinya hanya kosakata umum pasar
+# kerja Indonesia + bobot ranking default, sehingga profil hasil ekstraksi
+# selalu berangkat dari CV pengguna (bukan dari profil orang lain).
+#
+# ``config/profile.yaml`` tetap menjadi profil pribadi untuk pemakaian CLI
+# single-user. Backend multi-user memakai file ini lewat GET/POST /api/cv.
+# ---------------------------------------------------------------------------
+
+name: ""
+headline: ""
+years_experience: 0
+seniority: mid
+
+# Titik pusat netral (Jakarta); pengguna menyesuaikannya di langkah 3 wizard.
+center:
+  label: ""
+  lat: -6.2088
+  lon: 106.8456
+  radius_km: 12.0
+
+# Keyword selalu diturunkan dari CV; tidak ada fallback dari file ini.
+keywords: []
+
+# --- Judul target generik: dipakai hanya sebagai kamus pencocokan CV --------
+titles_primary:
+  - staff administrasi
+  - administrasi
+  - admin
+  - data entry
+  - customer service
+  - sales executive
+  - marketing
+  - digital marketing
+  - akuntansi
+  - accounting
+  - staff keuangan
+  - finance staff
+  - hr staff
+  - human resource
+  - shipping officer
+  - staff export import
+  - admin logistik
+  - logistik
+  - staff gudang
+  - purchasing staff
+  - procurement staff
+  - software engineer
+  - web developer
+  - data analyst
+  - it support
+  - graphic designer
+  - content writer
+  - social media specialist
+  - operations staff
+  - production staff
+  - quality control
+  - project officer
+  - business development
+  - receptionist
+  - front office
+  - sekretaris
+
+titles_secondary:
+  - admin logistik
+  - logistics administration
+  - freight forwarding staff
+  - operational export import
+  - customs clearance staff
+  - documentation staff
+  - billing administration
+  - finance administration
+  - supply chain administration
+  - warehouse administration
+  - purchasing administration
+  - sales administration
+  - marketing communication
+  - brand executive
+  - customer relation
+  - call center
+  - helpdesk
+  - technical support
+  - qc staff
+  - ppic staff
+  - staff produksi
+  - tax staff
+  - payroll staff
+  - internal audit
+  - recruiter
+  - talent acquisition
+  - ui ux designer
+  - frontend developer
+  - backend developer
+  - fullstack developer
+  - mobile developer
+  - data scientist
+  - business analyst
+  - product manager
+  - project manager
+  - account executive
+  - relationship manager
+  - store supervisor
+  - retail supervisor
+  - kasir
+
+# Hanya pengecualian umum; pengguna dapat menyesuaikan sendiri.
+titles_exclude:
+  - intern
+  - magang
+
+# --- Kelompok skill generik (kamus pencocokan) -----------------------------
+skill_groups:
+  - name: Microsoft Office & spreadsheet
+    weight: 2.0
+    terms:
+      - excel
+      - microsoft excel
+      - ms excel
+      - word
+      - powerpoint
+      - spreadsheet
+      - vlookup
+      - pivot
+      - google sheets
+
+  - name: Analisis data & pelaporan
+    weight: 2.0
+    terms:
+      - sql
+      - power bi
+      - tableau
+      - reporting
+      - laporan
+      - dashboard
+      - analisis data
+      - data analysis
+      - statistik
+
+  - name: Akuntansi & pajak
+    weight: 2.0
+    terms:
+      - accounting
+      - akuntansi
+      - pajak
+      - tax
+      - invoice
+      - invoicing
+      - rekonsiliasi
+      - reconciliation
+      - audit
+      - laporan keuangan
+      - jurnal
+
+  - name: Rekayasa perangkat lunak
+    weight: 1.5
+    terms:
+      - python
+      - javascript
+      - typescript
+      - java
+      - php
+      - git
+      - api
+      - html
+      - css
+      - react
+      - node
+      - laravel
+      - docker
+      - sql
+
+  - name: Komunikasi & negosiasi
+    weight: 1.5
+    terms:
+      - komunikasi
+      - communication
+      - negosiasi
+      - negotiation
+      - presentasi
+      - presentation
+      - public speaking
+      - interpersonal
+
+  - name: Pelayanan pelanggan
+    weight: 1.5
+    terms:
+      - customer service
+      - pelayanan pelanggan
+      - pelanggan
+      - complaint handling
+      - crm
+      - after sales
+
+  - name: Penjualan & pemasaran
+    weight: 1.5
+    terms:
+      - sales
+      - penjualan
+      - marketing
+      - pemasaran
+      - digital marketing
+      - seo
+      - social media
+      - branding
+      - lead generation
+      - canva
+
+  - name: Logistik & supply chain
+    weight: 1.5
+    terms:
+      - logistik
+      - supply chain
+      - warehouse
+      - gudang
+      - inventory
+      - procurement
+      - pengadaan
+      - shipping
+      - ekspor
+      - impor
+      - export
+      - import
+      - freight forwarding
+
+  - name: Manajemen proyek & koordinasi
+    weight: 1.5
+    terms:
+      - project management
+      - manajemen proyek
+      - planning
+      - budgeting
+      - koordinasi
+      - coordination
+      - sop
+      - timeline
+      - agile
+      - scrum
+      - stakeholder
+
+  - name: Sumber daya manusia
+    weight: 1.0
+    terms:
+      - recruitment
+      - rekrutmen
+      - hrd
+      - payroll
+      - training
+      - performance
+      - employee
+
+  - name: Bahasa Inggris bisnis
+    weight: 1.0
+    terms:
+      - bahasa inggris
+      - english
+      - toefl
+      - ielts
+      - business correspondence
+
+  - name: Desain & konten
+    weight: 1.0
+    terms:
+      - photoshop
+      - illustrator
+      - figma
+      - desain grafis
+      - graphic design
+      - content writing
+      - copywriting
+      - video editing
+      - premiere
+
+# Sektor dibiarkan kosong agar scoring sektor netral (tidak memihak industri).
+sector_high: []
+sector_mid: []
+sector_low: []
+
+languages:
+  - Bahasa Indonesia (native)
+  - English (professional)
+
+work_modes:
+  - onsite
+  - hybrid
+  - remote
+
+weights:
+  title: 0.28
+  skills: 0.24
+  sector: 0.12
+  location: 0.20
+  seniority: 0.08
+  freshness: 0.08
+
+freshness_curve:
+  - [3, 1.00]
+  - [7, 0.90]
+  - [14, 0.75]
+  - [30, 0.55]
+  - [60, 0.35]
+  - [9999, 0.15]
+
+score_floor: 0.0
+
+notes: []

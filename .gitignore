@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+backend/.venv/
+
+# Node / Next.js
+node_modules/
+web/.next/
+web/out/
+
+# Local data & env
+data/users/
+data/platform.db
+data/jobradar_platform.db
+.env
+.env.local
+*.local
+
+# OS / editors
+.DS_Store

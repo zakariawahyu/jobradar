@@ -1,0 +1,350 @@
+# ---------------------------------------------------------------------------
+# Profil kandidat — hasil analisis CV_Yunanda_Lesta_S_2026.pdf
+#
+# File ini adalah satu-satunya tempat yang perlu Anda ubah kalau CV berubah.
+# Semua bobot, keyword, dan judul target dipakai langsung oleh scoring engine.
+# ---------------------------------------------------------------------------
+
+name: Yunanda Lesta S.
+headline: Export-Import & Shipping Administration | Shipping Officer
+years_experience: 4.2
+seniority: mid
+
+# --- Titik pusat pencarian & radius ---------------------------------------
+center:
+  label: Cawang, Jakarta Timur
+  # Cawang (simpang susun Cawang / MT Haryono), berbatasan langsung dengan
+  # Jakarta Selatan: Pancoran, Tebet, Kalibata, Pasar Minggu.
+  lat: -6.2430
+  lon: 106.8680
+  radius_km: 12.0
+
+# --- Keyword pencarian yang dikirim ke portal -----------------------------
+# Diurutkan dari yang paling produktif. `--keywords N` mengambil N pertama.
+keywords:
+  - export import
+  - ekspor impor
+  - shipping officer
+  - freight forwarding
+  - adm ekspor impor
+  - logistik
+  - customs clearance
+  - emkl
+
+# --- Judul target ---------------------------------------------------------
+titles_primary:
+  - staff export import
+  - export import administration
+  - export import admin
+  - export import officer
+  - staff ekspor impor
+  - administrasi ekspor impor
+  - shipping officer
+  - shipping administration
+  - export documentation staff
+  - import documentation staff
+
+titles_secondary:
+  - freight forwarding staff
+  - forwarding staff
+  - logistics administration
+  - admin logistik
+  - operational export import
+  - customs clearance staff
+  - ppjk staff
+  - emkl staff
+  - import export coordinator
+  - documentation staff
+  - customer service freight forwarding
+  - billing administration
+  - finance administration
+  - supply chain administration
+  - trucking operations
+  - warehouse administration
+  - purchasing administration
+  - sales administration
+
+titles_exclude:
+  - manager
+  - general manager
+  - director
+  - head of
+  - intern
+  - magang
+  - software
+  - programmer
+  - engineer
+  - data scientist
+  - driver
+  - kurir
+  - courier
+  - security
+  - cleaning service
+  - kasir
+  - cashier
+  - barista
+  - sales executive
+  - sales manager
+  - salesman
+  - account executive
+  - telemarketing
+  - guru
+  - dosen
+  - perawat
+  - dokter
+
+# --- Kelompok skill dari CV -----------------------------------------------
+# weight   = seberapa penting kelompok ini untuk profil Anda
+# terms    = padanan yang dicari di judul + deskripsi lowongan
+# Matching sudah word-boundary aware, jadi "erp" tidak akan cocok ke
+# "enterprise" dan "do" tidak akan cocok ke "document".
+skill_groups:
+  - name: Dokumen kepabeanan
+    weight: 3.0
+    terms:
+      - pib
+      - peb
+      - ppjk
+      - hs code
+      - bea cukai
+      - customs clearance
+      - kepabeanan
+      - dokumen pabean
+      - sppb
+      - bcd
+      - nopen
+      - kawasan berikat
+      - clearance
+
+  - name: Bill of Lading & Delivery Order
+    weight: 3.0
+    terms:
+      - bill of lading
+      - b/l
+      - hbl
+      - mbl
+      - delivery order
+      - do processing
+      - do payment
+      - telex release
+      - manifest
+      - bongkar muat
+      - hapus peti kemas
+
+  - name: Freight forwarding & EMKL
+    weight: 2.5
+    terms:
+      - freight forwarding
+      - forwarding
+      - emkl
+      - ekspedisi
+      - expedition
+      - jasa pengiriman
+      - kepengurusan
+      - cargo
+      - kargo
+      - logistik
+      - shipment
+      - pengiriman barang
+      - third party logistics
+      - 3pl
+
+  - name: Administrasi ekspor impor
+    weight: 2.5
+    terms:
+      - export import
+      - ekspor impor
+      - export documentation
+      - import documentation
+      - export administration
+      - import administration
+      - pengapalan
+      - pembelian
+      - landing
+      - sales closing
+
+  - name: Keuangan & billing
+    weight: 2.0
+    terms:
+      - invoice
+      - billing
+      - tagihan
+      - verifikasi
+      - verification
+      - statement of account
+      - soa
+      - settlement
+      - reconciliation
+      - rekonsiliasi
+      - petty cash
+      - kas kecil
+      - fund request
+      - pembayaran
+      - payment
+
+  - name: Operasional trucking & kontainer
+    weight: 1.5
+    terms:
+      - trucking
+      - container
+      - kontainer
+      - hauling
+      - lifting
+      - storage
+      - depo
+      - depot
+      - pelabuhan
+      - port
+      - gudang
+      - warehouse
+
+  - name: Sistem enterprise
+    weight: 1.5
+    terms:
+      - sap
+      - erp
+      - infor nexus
+      - e-sps
+      - accurate
+      - microsoft excel
+      - ms excel
+      - excel
+      - spreadsheet
+      - vlookup
+      - pivot
+
+  - name: Koordinasi vendor & pelanggan
+    weight: 1.0
+    terms:
+      - koordinasi
+      - coordination
+      - vendor
+      - supplier
+      - shipping line
+      - pelayaran
+      - customer
+      - pelanggan
+      - klien
+      - stakeholder
+
+  - name: Bahasa Inggris bisnis
+    weight: 0.5
+    terms:
+      - bahasa inggris
+      - english
+      - business correspondence
+      - english communication
+
+# --- Sektor industri ------------------------------------------------------
+sector_high:
+  - freight forwarding
+  - forwarding
+  - ekspedisi
+  - emkl
+  - logistik
+  - logistics
+  - kepabeanan
+  - customs
+  - pelayaran
+  - shipping line
+  - trucking
+  - cargo
+  - kargo
+  - supply chain
+  - pergudangan
+  - distribution
+  - distribusi
+  - pelabuhan
+  - kontainer
+  - container
+
+sector_mid:
+  - ekspor
+  - impor
+  - export
+  - import
+  - trading
+  - perdagangan
+  - manufaktur
+  - manufacturing
+  - garmen
+  - garment
+  - tekstil
+  - textile
+  - otomotif
+  - automotive
+  - elektronik
+  - fmcg
+  - food
+  - beverage
+  - kimia
+  - chemical
+  - plastik
+  - baja
+  - steel
+  - energi
+  - energy
+  - pertambangan
+  - mining
+  - konstruksi
+  - agrikultur
+
+sector_low:
+  - perbankan
+  - banking
+  - asuransi
+  - insurance
+  - telekomunikasi
+  - telecommunication
+  - perhotelan
+  - hotel
+  - restoran
+  - restaurant
+  - pendidikan
+  - education
+  - kesehatan
+  - healthcare
+  - rumah sakit
+  - hospital
+  - media
+  - advertising
+  - gaming
+  - software house
+
+# --- Preferensi lain ------------------------------------------------------
+languages:
+  - Bahasa Indonesia (native)
+  - English (professional)
+
+work_modes:
+  - onsite
+  - hybrid
+
+# --- Bobot ranking (dinormalisasi otomatis ke total 1.0) ------------------
+weights:
+  title: 0.28
+  skills: 0.24
+  sector: 0.12
+  location: 0.20
+  seniority: 0.08
+  freshness: 0.08
+
+# Umur posting (hari) -> skor. Ambil batas pertama yang >= umur posting.
+freshness_curve:
+  - [3, 1.00]
+  - [7, 0.90]
+  - [14, 0.75]
+  - [30, 0.55]
+  - [60, 0.35]
+  - [9999, 0.15]
+
+# Skor minimum agar lowongan ditampilkan (0-100).
+score_floor: 0.0
+
+notes:
+  - "Cawang secara administratif masuk Jakarta Timur, tetapi berbatasan langsung"
+  - "dengan Jakarta Selatan (Pancoran, Tebet, Kalibata) — radius 12 km mencakup"
+  - "keduanya plus Kuningan, Setiabudi, Casablanca, Cipinang, Duren Sawit,"
+  - "Pasar Minggu, dan sebagian Sunter/Pulogadung."
+  - "Edukasi: S1 Manajemen Telkom University (Cum Laude, Full Merit Scholarship)."
+  - "Ketersediaan: notice period 1 bulan, terbuka untuk on-site di Jakarta."
