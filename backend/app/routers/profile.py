@@ -18,6 +18,7 @@ from app.schemas import (
     ProfileIn,
     ProfileOut,
 )
+from app.services.crawler import clear_postings
 from app.services.cv import CvParseError, parse_cv
 from app.services.workspaces import profile_template
 from jobradar.config import Profile
@@ -45,9 +46,15 @@ async def put_profile(
         Profile.from_dict(payload.profile)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=422, detail=f"profil tidak valid: {exc}") from exc
+    previous = dict(user.profile or {})
     user.profile = payload.profile
     db.add(user)
     await db.commit()
+    # Stored postings hold the score they earned against the *old* profile, so
+    # swapping the candidate (as when a second CV is uploaded and saved) must
+    # discard them instead of leaving the two profiles mixed in `/api/jobs`.
+    if payload.profile != previous:
+        await clear_postings(db, user.id)
     return ProfileOut(profile=payload.profile, warnings=validate_profile(payload.profile))
 
 
@@ -74,6 +81,7 @@ async def set_location(
     db: AsyncSession = Depends(get_db),
 ) -> ProfileOut:
     profile = dict(user.profile or {})
+    previous = dict(profile)
     center = dict(profile.get("center") or {})
     label = (payload.label or center.get("label") or "").strip()
     lat, lon = payload.lat, payload.lon
@@ -94,6 +102,10 @@ async def set_location(
     user.profile = profile
     db.add(user)
     await db.commit()
+    # Distance (and therefore the score) is measured from the centre, so a
+    # moved centre invalidates the stored postings exactly like a new CV does.
+    if profile != previous:
+        await clear_postings(db, user.id)
     return ProfileOut(profile=profile, warnings=validate_profile(profile))
 
 

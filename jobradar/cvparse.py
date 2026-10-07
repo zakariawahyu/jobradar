@@ -220,9 +220,11 @@ def draft_profile(
     appear in a CV, and acts as a vocabulary for matching job titles and skills.
 
     ``fallback_to_template`` controls what happens when the CV matches nothing.
-    The CLI single-user flow (``True``, the default) keeps the caller's existing
-    profile as a fallback. The multi-user platform passes ``False`` so a sparse
-    or off-domain CV never inherits someone else's titles, skills, or keywords.
+    Both upload surfaces (the stdlib dashboard and the FastAPI platform) pass
+    ``False`` so a new CV is the only source of titles, skills, and keywords; a
+    sparse or off-domain CV must never inherit the previously saved profile's
+    data. ``True`` (the default) exists for callers that deliberately want the
+    template kept as a starting point.
     """
     template = dict(template or {})
     normalized = normalize(text)
@@ -245,14 +247,22 @@ def draft_profile(
     for group in template.get("skill_groups") or []:
         terms = [str(t) for t in group.get("terms", [])]
         hits = [t for t in terms if _term_in_text(t, normalized, tokens)]
-        if hits:
-            matched_groups.append(
-                {
-                    "name": group.get("name", "skill"),
-                    "weight": float(group.get("weight", 1.0)),
-                    "terms": hits,
-                }
-            )
+        if not hits:
+            continue
+        # A lone ambiguous token is not evidence of the skill: "Central Java"
+        # must not invent a software-engineering group out of the island name.
+        # Such a term only counts once an unambiguous companion term (or a
+        # second ambiguous one) shows up in the same group.
+        unambiguous = [t for t in hits if normalize(t) not in _AMBIGUOUS_TERMS]
+        if not unambiguous and len(hits) < 2:
+            continue
+        matched_groups.append(
+            {
+                "name": group.get("name", "skill"),
+                "weight": float(group.get("weight", 1.0)),
+                "terms": hits,
+            }
+        )
     draft["skill_groups"] = (
         matched_groups
         if matched_groups or not fallback_to_template
@@ -281,8 +291,15 @@ def draft_profile(
     draft["keywords"] = _guess_keywords(
         text, draft, template, fallback=fallback_to_template
     )
-    draft["languages"] = _guess_languages(text, template)
-    draft["work_modes"] = _guess_work_modes(text) or list(template.get("work_modes") or ["onsite"])
+    draft["languages"] = _guess_languages(
+        text, template, fallback=fallback_to_template
+    )
+    work_modes = _guess_work_modes(text)
+    draft["work_modes"] = (
+        work_modes
+        if work_modes or not fallback_to_template
+        else list(template.get("work_modes") or ["onsite"])
+    )
 
     draft["center"] = template.get("center") or {
         "label": "",
@@ -358,25 +375,145 @@ def validate_profile(data: dict[str, Any] | None) -> list[dict[str, str]]:
 # --------------------------------------------------------------------------
 # Heuristics
 # --------------------------------------------------------------------------
+# Boilerplate that a CV puts above the name ("Curriculum Vitae", "Professional
+# Summary", …). Without this guard the first capitalised 2–4 word line wins and
+# the candidate ends up called "Work Experience".
+_NAME_STOPWORDS = frozenset(
+    {
+        "curriculum", "vitae", "resume", "cv", "profile", "biodata", "bio",
+        "daftar", "riwayat", "hidup", "summary", "ringkasan", "objective",
+        "about", "tentang", "experience", "pengalaman", "education",
+        "pendidikan", "skill", "skills", "keahlian", "kemampuan", "work",
+        "employment", "personal", "pribadi", "contact", "kontak", "home",
+        "address", "alamat", "reference", "references", "referees", "project",
+        "projects", "certification", "certifications", "sertifikasi", "award",
+        "awards", "training", "pelatihan", "language", "languages", "bahasa",
+        "professional", "technical", "title", "position", "career", "karier",
+    }
+)
+
+
+# Common job-title words (ID + EN). A headline often has no "|" at all, so the
+# fallback recognises a line that reads like a role instead of contact details.
+_ROLE_WORDS = frozenset(
+    {
+        "staff", "officer", "admin", "administrator", "administrasi",
+        "administration", "specialist", "spesialis", "analyst", "analis",
+        "engineer", "developer", "programmer", "designer", "desainer",
+        "manager", "supervisor", "spv", "koordinator", "coordinator",
+        "consultant", "konsultan", "assistant", "asisten", "executive",
+        "accountant", "akuntan", "finance", "keuangan", "marketing", "sales",
+        "operator", "technician", "teknisi", "drafter", "intern", "magang",
+        "logistics", "logistik", "shipping", "warehouse", "gudang",
+        "purchasing", "procurement", "customer", "service", "sekretaris",
+        "secretary", "receptionist", "resepsionis", "kasir", "cashier",
+        "hrd", "hr", "recruiter", "teacher", "guru", "nurse", "perawat",
+        "writer", "penulis", "editor", "quality", "qc", "produksi",
+        "production",
+    }
+)
+
+# "Nama: Budi Santoso" / "Name - Budi Santoso": the label is not part of it.
+_NAME_LABEL_RE = re.compile(r"^\s*(?:full\s+name|nama|name)\s*[:\-]\s*", re.I)
+# Honorifics are never part of the name; the dotted one is only stripped when it
+# is a surname *initial* ("S."), never a degree abbreviation ("S.T.").
+_NAME_HONORIFIC_RE = re.compile(r"^(?:ir|drs?|drg?|prof|hj?)\.?$", re.I)
+_NAME_DEGREE_RE = re.compile(r"^[A-Za-z]{1,3}(?:\.[A-Za-z]{1,3})+\.?$")
+
+
 def _guess_name(text: str) -> str:
-    for line in text.splitlines()[:12]:
-        candidate = line.strip()
+    for line in text.splitlines()[:15]:
+        candidate = _NAME_LABEL_RE.sub("", line.strip())
         if not candidate or len(candidate) > 60:
+            continue
+        if candidate.endswith(":") or "|" in candidate:
             continue
         if any(ch.isdigit() for ch in candidate) or "@" in candidate:
             continue
-        words = candidate.split()
-        if 2 <= len(words) <= 4 and all(w[:1].isupper() for w in words if w):
-            return candidate
+        core = candidate.split()
+        # Drop honorifics at either end ("Ir.", "Hj.") and trailing degrees
+        # ("S.T.", "M.Sc.") before judging the shape of the name.
+        while core and _NAME_HONORIFIC_RE.match(core[0]):
+            core.pop(0)
+        while core and _NAME_HONORIFIC_RE.match(core[-1]):
+            core.pop()
+        while core and _NAME_DEGREE_RE.match(core[-1]):
+            core.pop()
+        core = [w.strip(" ,;") for w in core]
+        core = [w for w in core if w]
+        if not (2 <= len(core) <= 5):
+            continue
+        if not all(w[:1].isupper() for w in core if w):
+            continue
+        lowered = [re.sub(r"[^a-z]", "", w.lower()) for w in core]
+        if any(part in _NAME_STOPWORDS for part in lowered if part):
+            continue
+        return " ".join(core)
     return ""
 
 
 def _guess_headline(text: str) -> str:
-    for line in text.splitlines()[:20]:
-        candidate = line.strip()
-        if "|" in candidate and 5 < len(candidate) < 120:
-            return candidate
+    lines = [line.strip() for line in text.splitlines()[:25]]
+    # 1. A pipe-separated line is the classic headline ("Role | Role").
+    for candidate in lines:
+        if "|" not in candidate or not (5 < len(candidate) < 120):
+            continue
+        # A contact strip ("Jakarta | email | phone") or a skills list is not a
+        # headline; those carry digits/@ or split into too many segments.
+        if any(ch.isdigit() for ch in candidate) or "@" in candidate:
+            continue
+        segments = [part.strip() for part in candidate.split("|") if part.strip()]
+        if not (2 <= len(segments) <= 4):
+            continue
+        lower = candidate.lower()
+        if any(tag in lower for tag in ("http://", "https://", "www.")):
+            continue
+        return candidate
+    # 2. Otherwise a nearby line that reads like a job title: 2–6 words, no
+    #    contact noise, and at least one role keyword.
+    name = _guess_name(text)
+    for candidate in lines:
+        if not candidate or candidate == name:
+            continue
+        if not (4 < len(candidate) < 100):
+            continue
+        if any(ch.isdigit() for ch in candidate) or "@" in candidate:
+            continue
+        if "|" in candidate or candidate.endswith(":"):
+            continue
+        if _NAME_LABEL_RE.match(candidate):
+            continue
+        words = candidate.split()
+        if not (2 <= len(words) <= 6):
+            continue
+        tokens = normalize(candidate).split()
+        if not (set(tokens) & _ROLE_WORDS):
+            continue
+        # Never mistake a section header ("WORK EXPERIENCE") for a headline.
+        if all(token in _NAME_STOPWORDS for token in tokens):
+            continue
+        return candidate
     return ""
+
+
+def _merge_year_spans(spans: list[tuple[int, int]]) -> int:
+    """Total length of a set of (start, end) intervals, overlaps counted once.
+
+    Summing the raw ranges double-counts overlapping roles ("2019–2025" plus a
+    concurrent "2020–2022") and inflates the candidate's experience.
+    """
+    if not spans:
+        return 0
+    ordered = sorted(spans)
+    total = 0
+    cur_start, cur_end = ordered[0]
+    for start, end in ordered[1:]:
+        if start <= cur_end:
+            cur_end = max(cur_end, end)
+        else:
+            total += cur_end - cur_start
+            cur_start, cur_end = start, end
+    return total + (cur_end - cur_start)
 
 
 def _guess_years(text: str) -> float:
@@ -390,17 +527,18 @@ def _guess_years(text: str) -> float:
             best = max(best, value)
     if best:
         return best
-    # Sum the year ranges as a fallback (e.g. "2019-2022", "2022-sekarang").
+    # Fall back to summing the year ranges (e.g. "2019-2022", "2022-sekarang"),
+    # merging overlaps so a role quoted twice is only counted once.
     import datetime as _dt
 
     now_year = _dt.date.today().year
-    total = 0
+    spans: list[tuple[int, int]] = []
     for start, end in _RANGE_RE.findall(text):
         start_year = int(start)
         end_year = now_year if not end.isdigit() else int(end)
         if end_year >= start_year and end_year - start_year <= 15:
-            total += end_year - start_year
-    return float(total)
+            spans.append((start_year, end_year))
+    return float(_merge_year_spans(spans))
 
 
 def _seniority_for(years: float, fallback: Any) -> str:
@@ -415,6 +553,34 @@ def _seniority_for(years: float, fallback: Any) -> str:
     return "senior"
 
 
+# Single tokens a CV uses far more often for something else than for the skill
+# they are listed under. They must never create a skill group on their own,
+# because a stray mention invents a whole competency the candidate does not
+# have: "Central Java" in an Indonesian CV is an island (not the language),
+# "api" is the Indonesian word for fire, "react"/"go"/"spring"/"express" are
+# ordinary English words, and a lone "r"/"c" is just a letter. Group terms that
+# are abbreviations of technologies ("php", "sql", "html", "git", …) stay
+# unambiguous because no other reading of a CV produces them.
+_AMBIGUOUS_TERMS = frozenset(
+    {
+        "java",
+        "api",
+        "node",
+        "react",
+        "spring",
+        "express",
+        "swift",
+        "dart",
+        "ruby",
+        "rust",
+        "go",
+        "r",
+        "c",
+        "sap",
+    }
+)
+
+
 def _term_in_text(term: str, normalized: str, tokens: set[str]) -> bool:
     needle = normalize(term)
     if not needle:
@@ -424,10 +590,29 @@ def _term_in_text(term: str, normalized: str, tokens: set[str]) -> bool:
     return needle in tokens
 
 
+def _title_matches(title: str, normalized: str, tokens: set[str]) -> bool:
+    """Does the CV name this title? Word order must not decide it.
+
+    A CV that writes "Export Import Staff" still names the role
+    "staff export import"; requiring the exact phrase loses those titles and
+    leaves the profile with only one or two coarse targets. A multi-word title
+    matches when every significant token appears (order-free).
+    """
+    needle = normalize(title)
+    if not needle:
+        return False
+    if f" {needle} " in f" {normalized} ":
+        return True
+    needle_tokens = needle.split()
+    if len(needle_tokens) >= 2 and all(tok in tokens for tok in needle_tokens):
+        return True
+    return False
+
+
 def _matched_titles(candidates: list[Any], normalized: str, tokens: set[str]) -> list[str]:
     out: list[str] = []
     for title in candidates:
-        if _term_in_text(str(title), normalized, tokens):
+        if _title_matches(str(title), normalized, tokens):
             out.append(str(title))
     return out
 
@@ -446,29 +631,50 @@ def _guess_keywords(
         if value and value not in keywords and len(value) <= 40:
             keywords.append(value)
 
-    for group in draft.get("skill_groups") or []:
-        for term in group.get("terms") or []:
-            add(str(term))
-        if len(keywords) >= 8:
-            break
+    # Target roles make the best portal queries: they are what the candidate is
+    # looking for, phrased the way recruiters post it.
     for title in draft.get("titles_primary") or []:
         add(str(title))
-        if len(keywords) >= 10:
+        if len(keywords) >= 6:
             break
+    for title in draft.get("titles_secondary") or []:
+        add(str(title))
+        if len(keywords) >= 6:
+            break
+    # Multi-word skill terms ("freight forwarding", "hs code") come before a
+    # bare token: a generic word like "word" or "api" is a poor query.
+    singles: list[str] = []
+    for group in draft.get("skill_groups") or []:
+        for term in group.get("terms") or []:
+            value = str(term)
+            if " " in value.strip():
+                add(value)
+            else:
+                singles.append(value)
+    for term in singles:
+        add(term)
     if fallback and len(keywords) < 4:
         for keyword in template.get("keywords") or []:
             add(str(keyword))
     return keywords[:10]
 
 
-def _guess_languages(text: str, template: dict[str, Any]) -> list[str]:
+def _guess_languages(
+    text: str, template: dict[str, Any], *, fallback: bool = True
+) -> list[str]:
     normalized = normalize(text)
     found = [
         label
         for label, hints in _LANGUAGE_HINTS.items()
         if any(h in normalized for h in hints)
     ]
-    return found or list(template.get("languages") or ["Bahasa Indonesia (native)"])
+    if found:
+        return found
+    if fallback:
+        return list(template.get("languages") or ["Bahasa Indonesia (native)"])
+    # A CV that names no language must not inherit the template's defaults: the
+    # platform flow (fallback disabled) keeps the profile derived from the CV.
+    return []
 
 
 def _guess_work_modes(text: str) -> list[str]:

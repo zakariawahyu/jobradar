@@ -66,6 +66,29 @@ async def test_crawl_requires_profile(auth_client: AsyncClient):
     assert res.status_code == 400
 
 
+async def test_crawl_accepts_enrich_and_rejects_bad_values(
+    auth_client: AsyncClient, monkeypatch
+):
+    from app.queue import enqueue
+
+    await auth_client.put("/api/profile", json={"profile": PROFILE})
+    stored: dict = {}
+
+    async def fake_enqueue(db, user_id, options):  # noqa: ARG001
+        stored.update(options)
+        return await enqueue(db, user_id, options)
+
+    monkeypatch.setattr("app.routers.crawls.enqueue", fake_enqueue)
+
+    ok = await auth_client.post("/api/crawls", json={"enrich": 5})
+    assert ok.status_code == 201, ok.text
+    assert stored["enrich"] == 5
+
+    for bad in (-1, 101):
+        res = await auth_client.post("/api/crawls", json={"enrich": bad})
+        assert res.status_code == 422, res.text
+
+
 async def test_crawls_are_isolated_per_user(client: AsyncClient):
     owner_headers = await _new_user_token(client)
     await client.put("/api/profile", json={"profile": PROFILE}, headers=owner_headers)

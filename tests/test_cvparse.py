@@ -7,6 +7,9 @@ import unittest
 from jobradar.cvparse import (
     CvParseError,
     _fix_font_offset,
+    _guess_headline,
+    _guess_name,
+    _guess_years,
     draft_profile,
     extract_text,
     validate_profile,
@@ -108,6 +111,115 @@ class DraftProfileTest(unittest.TestCase):
         profile = Profile.from_dict(draft)
         self.assertEqual(profile.name, "Yunanda Lesta S.")
         self.assertTrue(profile.titles_primary)
+
+
+class HeuristicsTest(unittest.TestCase):
+    """Field heuristics must not mistake boilerplate for candidate data."""
+
+    def test_name_skips_cv_headers(self):
+        text = "Curriculum Vitae\n\nProfessional Summary\nExperienced staff.\n"
+        self.assertEqual(_guess_name(text), "")
+
+    def test_name_prefers_the_real_name_line(self):
+        text = "Curriculum Vitae\n\nYunanda Lesta S.\nShipping Officer\n"
+        self.assertEqual(_guess_name(text), "Yunanda Lesta S.")
+
+    def test_years_do_not_double_count_overlapping_ranges(self):
+        # 2019-2025 and a concurrent 2020-2022 span six years, not eight.
+        self.assertEqual(_guess_years("Work 2019-2025\nWork 2020-2022"), 6.0)
+
+    def test_name_ignores_label_and_credentials(self):
+        self.assertEqual(_guess_name("Nama: Budi Santoso\nJakarta\n"), "Budi Santoso")
+        self.assertEqual(_guess_name("Ir. Budi Santoso, S.T.\n"), "Budi Santoso")
+        self.assertEqual(
+            _guess_name("Raden Mas Budi Santoso Putra\n"),
+            "Raden Mas Budi Santoso Putra",
+        )
+
+    def test_headline_falls_back_to_a_role_line(self):
+        text = "Budi Santoso\nLogistics Officer\nJakarta, Indonesia\n"
+        self.assertEqual(_guess_headline(text), "Logistics Officer")
+
+    def test_titles_match_regardless_of_word_order(self):
+        # "Export Import Staff" still names the target "staff export import".
+        draft = draft_profile("Budi Santoso\nExport Import Staff\n", TEMPLATE)
+        self.assertIn("staff export import", draft["titles_primary"])
+
+    def test_headline_ignores_the_contact_strip(self):
+        text = (
+            "Yunanda Lesta S.\n"
+            "Jakarta | a@b.com | 0812-3456-7890\n"
+            "Shipping Officer | Export Import\n"
+        )
+        self.assertEqual(_guess_headline(text), "Shipping Officer | Export Import")
+
+    def test_keywords_lead_with_titles_not_generic_tokens(self):
+        draft = draft_profile(CV, TEMPLATE)
+        self.assertEqual(draft["keywords"][0], "shipping officer")
+
+    def test_ambiguous_place_name_does_not_invent_a_skill_group(self):
+        """"Central Java" is an island, not the Java programming language.
+
+        Regression: a lone ambiguous token used to create a whole competency —
+        this CV got a "Rekayasa perangkat lunak" group with no such skill.
+        """
+        template = {
+            "skill_groups": [
+                {
+                    "name": "Rekayasa perangkat lunak",
+                    "weight": 1.5,
+                    "terms": ["java", "python", "git", "api"],
+                },
+                {"name": "Logistik", "weight": 1.5, "terms": ["gudang", "shipping"]},
+            ]
+        }
+        cv = "Budi Santoso\nStaff Gudang\nBekasi, Central Java\nShipping and gudang operations"
+        names = [
+            g["name"]
+            for g in draft_profile(cv, template, fallback_to_template=False)["skill_groups"]
+        ]
+        self.assertNotIn("Rekayasa perangkat lunak", names)
+        self.assertIn("Logistik", names)
+
+    def test_indonesian_fire_word_is_not_a_software_skill(self):
+        template = {
+            "skill_groups": [
+                {"name": "Rekayasa perangkat lunak", "weight": 1.5, "terms": ["api"]}
+            ]
+        }
+        cv = "Budi\nPetugas Pemadam Kebakaran\nMenangani api dan banjir"
+        draft = draft_profile(cv, template, fallback_to_template=False)
+        self.assertEqual(draft["skill_groups"], [])
+
+    def test_ambiguous_term_with_a_real_companion_keeps_the_group(self):
+        template = {
+            "skill_groups": [
+                {
+                    "name": "Rekayasa perangkat lunak",
+                    "weight": 1.5,
+                    "terms": ["java", "git", "api"],
+                }
+            ]
+        }
+        strong = draft_profile(
+            "Dewi\nBackend Developer\nJava, Git", template, fallback_to_template=False
+        )
+        self.assertEqual([g["name"] for g in strong["skill_groups"]], ["Rekayasa perangkat lunak"])
+        # Two ambiguous terms also corroborate each other.
+        ambiguous_only = {
+            "skill_groups": [
+                {"name": "Rekayasa perangkat lunak", "weight": 1.5, "terms": ["java", "spring"]}
+            ]
+        }
+        pair = draft_profile(
+            "Dewi\nJava dan Spring framework", ambiguous_only, fallback_to_template=False
+        )
+        self.assertEqual([g["name"] for g in pair["skill_groups"]], ["Rekayasa perangkat lunak"])
+
+    def test_no_fallback_leaves_languages_and_work_modes_empty(self):
+        draft = draft_profile("Just a name\n", TEMPLATE, fallback_to_template=False)
+        self.assertEqual(draft["languages"], [])
+        self.assertEqual(draft["work_modes"], [])
 
 
 class ValidateProfileTest(unittest.TestCase):

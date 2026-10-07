@@ -58,7 +58,23 @@ def _payload_from_store(config_dir: str) -> dict[str, object] | None:
     return result.to_dict() if result is not None else None
 
 
-def _empty_payload(data_path: Path) -> dict[str, object]:
+def _empty_payload(data_path: Path, *, wizard: bool = False) -> dict[str, object]:
+    """State kosong untuk tab hasil.
+
+    ``wizard=True`` dipakai alur multi-user: di sana "jalankan ``jobradar run``"
+    menyesatkan, karena perintah itu menulis ke ``config/``, bukan ke workspace
+    user (mis. setelah ganti profil, hasil lama memang dikosongkan).
+    """
+    if wizard:
+        return {
+            "meta": {"profile": "belum ada data", "total_jobs": 0},
+            "sources": [],
+            "jobs": [],
+            "error": (
+                "Belum ada hasil untuk profil ini. Buka langkah 5 di wizard lalu "
+                "jalankan crawl (hasil lama dibuang saat profil atau lokasi berubah)."
+            ),
+        }
     return {
         "meta": {"profile": "belum ada data", "total_jobs": 0},
         "sources": [],
@@ -204,6 +220,31 @@ class _Handler(BaseHTTPRequestHandler):
     def _base_config_dir(self) -> Path:
         return Path(self.config_dir)
 
+    def _cv_template(self) -> dict[str, object]:
+        """Neutral vocabulary used to read a freshly uploaded CV.
+
+        Prefers the generic ``profile.template.yaml`` (shared with the backend
+        platform) so a new upload is matched against a neutral dictionary; older
+        configs without it fall back to ``profile.yaml``. Either way the draft is
+        built from the CV alone: ``_upload_cv`` parses with
+        ``fallback_to_template=False`` so the previous profile's skill groups,
+        titles, and keywords never leak into the next CV's draft.
+        """
+        from jobradar.config import load_yaml
+
+        base = self._base_config_dir()
+        for name in ("profile.template.yaml", "profile.yaml"):
+            path = base / name
+            if not path.exists():
+                continue
+            try:
+                payload = load_yaml(path)
+            except Exception:  # noqa: BLE001 - a bad template must not block uploads
+                continue
+            if isinstance(payload, dict):
+                return payload
+        return {}
+
     # -- GET endpoints -------------------------------------------------
     def _store_payload(self) -> dict[str, object] | None:
         return _payload_from_store(self.config_dir)
@@ -218,7 +259,9 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_file(ws.jobs_json, "application/json; charset=utf-8")
                 return
             payload = _payload_from_store(str(ws.config_dir))
-            self._send_json(payload if payload is not None else _empty_payload(ws.jobs_json))
+            self._send_json(
+                payload if payload is not None else _empty_payload(ws.jobs_json, wizard=True)
+            )
             return
         if self.data_path.exists():
             self._send_file(self.data_path, "application/json; charset=utf-8")
@@ -409,7 +452,6 @@ class _Handler(BaseHTTPRequestHandler):
         user = self._require_user()
         if user is None:
             return
-        from jobradar.config import load_yaml
         from jobradar.cvparse import CvParseError, draft_profile, extract_text
 
         data = self._read_body()
@@ -421,11 +463,9 @@ class _Handler(BaseHTTPRequestHandler):
         except CvParseError as exc:
             self._send_json({"error": str(exc)}, 400)
             return
-        try:
-            template = load_yaml(self._base_config_dir() / "profile.yaml")
-        except FileNotFoundError:
-            template = {}
-        profile = draft_profile(text, template)
+        # No fallback: uploading another CV must replace the headline, titles,
+        # skill groups, and keywords with what *this* CV actually contains.
+        profile = draft_profile(text, self._cv_template(), fallback_to_template=False)
         self._send_json(
             {
                 "text": text[:6000],
@@ -434,6 +474,26 @@ class _Handler(BaseHTTPRequestHandler):
                 "source": "pypdf" if _has_pypdf() else "stdlib",
             }
         )
+
+    def _invalidate_results(self, ws) -> None:  # noqa: ANN001 - Workspace
+        """Forget results that were scored against a profile that just changed.
+
+        Both the per-user SQLite history and the last ``out/jobs.json`` describe
+        the previous candidate, so keeping them would show one person's postings
+        (and scores) next to another person's profile.
+        """
+        from jobradar.cache import Store
+
+        try:
+            store = Store(ws.cache_path)
+            try:
+                store.purge_jobs()
+            finally:
+                store.close()
+        except Exception:  # noqa: BLE001 - a stale cache must never block a save
+            pass
+        if ws.jobs_json.exists():
+            ws.jobs_json.unlink()
 
     def _save_profile(self) -> None:
         user = self._require_user()
@@ -453,7 +513,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json({"error": f"profil tidak valid: {exc}"}, 400)
             return
         ws = self._workspace(user["id"])
+        previous = ws.profile_dict() or {}
         ws.save_profile(profile)
+        if profile != previous:
+            self._invalidate_results(ws)
         self._send_json(
             {"ok": True, "profile": profile, "warnings": validate_profile(profile)}
         )
@@ -467,6 +530,7 @@ class _Handler(BaseHTTPRequestHandler):
 
         ws = self._workspace(user["id"])
         profile = ws.profile_dict() or {}
+        previous = dict(profile)
         data = self._read_json()
         center = dict(profile.get("center") or {})
         label = str(data.get("label") or center.get("label") or "").strip()
@@ -487,6 +551,9 @@ class _Handler(BaseHTTPRequestHandler):
             center["radius_km"] = float(data["radius_km"])
         profile["center"] = center
         ws.save_profile(profile)
+        # A moved centre changes every distance, so the old scores no longer hold.
+        if profile != previous:
+            self._invalidate_results(ws)
         self._send_json(
             {"ok": True, "center": center, "warnings": validate_profile(profile)}
         )
@@ -549,6 +616,7 @@ class _Handler(BaseHTTPRequestHandler):
             "include_far": bool(data.get("include_far")),
             "allow_risky": bool(data.get("allow_risky")),
             "refresh": bool(data.get("refresh")),
+            "enrich": data.get("enrich"),
         }
         thread = threading.Thread(
             target=_run_worker,
@@ -594,7 +662,7 @@ class _Handler(BaseHTTPRequestHandler):
 # --------------------------------------------------------------------------
 def _run_worker(user_id: str, config_dir: str, options: dict[str, Any]) -> None:
     from jobradar.config import load_config
-    from jobradar.pipeline import run_pipeline, write_json
+    from jobradar.pipeline import DEFAULT_ENRICH, run_pipeline, write_json
     from jobradar.report import write_csv, write_markdown, write_xlsx_report
 
     state = _RUNS.setdefault(user_id, {})
@@ -612,6 +680,13 @@ def _run_worker(user_id: str, config_dir: str, options: dict[str, Any]) -> None:
                 allow_risky=options.get("allow_risky", False),
                 refresh=options.get("refresh", False),
                 min_score=options.get("min_score", 0.0),
+                # Same contract as the platform API: unset means the default
+                # detail pass, 0 means the user turned it off.
+                enrich=(
+                    DEFAULT_ENRICH
+                    if options.get("enrich") is None
+                    else int(options["enrich"])
+                ),
             )
         )
         state["phase"] = "menulis laporan"

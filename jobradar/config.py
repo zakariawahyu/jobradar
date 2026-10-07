@@ -85,6 +85,14 @@ class SourceConfig:
     # a client that already holds the cookies and anti-CSRF token handed out by
     # the HTML page. See ``BaseSource.prepare``.
     warmup: dict[str, Any] = field(default_factory=dict)
+    # How to lift the posting body out of a *detail* page during the enrichment
+    # pass. Optional: the extractor in ``jobradar/sources/detail.py`` has generic
+    # defaults, so a portal only needs this when its markup is unusual.
+    #   selectors:  CSS selectors whose text is the description
+    #   json_paths: dotted paths inside an embedded JSON payload
+    #   meta:       <meta> names/properties (default og:description, description)
+    #   headers:    extra request headers for the detail fetch
+    detail: dict[str, Any] = field(default_factory=dict)
     http: HttpConfig = field(default_factory=HttpConfig)
     note: str = ""
 

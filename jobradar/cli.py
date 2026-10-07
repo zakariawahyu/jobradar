@@ -37,6 +37,13 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_common(run)
     run.add_argument("--top", type=int, default=15, help="jumlah rekomendasi di konsol/laporan")
     run.add_argument("--min-score", type=float, default=0.0, help="buang skor di bawah ini")
+    run.add_argument(
+        "--enrich",
+        type=int,
+        default=0,
+        metavar="N",
+        help="ambil halaman detail N lowongan teratas yang deskripsinya tipis, lalu skor ulang",
+    )
     run.add_argument("--no-reports", action="store_true", help="jangan tulis file output")
 
     diag = sub.add_parser("diagnose", help="probe tiap portal & laporkan status endpoint")
@@ -128,6 +135,7 @@ async def _cmd_run(args: argparse.Namespace) -> int:
         refresh=args.refresh,
         verbose=args.verbose,
         min_score=args.min_score,
+        enrich=args.enrich,
     )
 
     print_summary(result, top=args.top)
@@ -352,7 +360,7 @@ def _result_from_store(config_dir: str) -> RunResult | None:
         radius_km=profile.radius_km,
         finished_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         seconds=0.0,
-        weights=Ranker.from_profile(profile).weights.as_dict(),
+        weights=Ranker.from_profile(profile).effective_weights(),
         notes=[f"{len(jobs)} lowongan dari riwayat SQLite ({cache_path})"],
     )
 
@@ -387,11 +395,8 @@ def _cmd_cache(args: argparse.Namespace) -> int:
             removed = store.invalidate_http(args.clear)
             print(f"  {removed} entri cache dihapus (prefix={args.clear or 'semua'!r})")
         if args.purge_jobs:
-            import sqlite3
-
-            store._conn.execute("DELETE FROM jobs")  # noqa: SLF001 - intentional maintenance
-            store._conn.commit()
-            print("  riwayat lowongan dikosongkan")
+            removed = store.purge_jobs()
+            print(f"  riwayat lowongan dikosongkan ({removed} baris)")
         if args.vacuum:
             store.vacuum()
             print("  vacuum selesai")

@@ -77,6 +77,32 @@ class Ranker:
             include_far=include_far,
         )
 
+    def effective_weights(self) -> dict[str, float]:
+        """Declared weights minus the components that cannot discriminate.
+
+        A component whose score is the same for every posting adds no signal:
+        with no target titles, no skill groups, or an empty sector vocabulary
+        (the neutral multi-user template ships exactly that), keeping its share
+        only dilutes the parts of the score that actually separate postings.
+        Those shares are dropped and the rest renormalised back to 1.0, so the
+        weights the UI shows match what the score really uses.
+        """
+        weights = self.weights.as_dict()
+        if not (self.profile.titles_primary or self.profile.titles_secondary):
+            weights["title"] = 0.0
+        if not self.profile.skill_groups:
+            weights["skills"] = 0.0
+        if not (
+            self.profile.sector_high
+            or self.profile.sector_mid
+            or self.profile.sector_low
+        ):
+            weights["sector"] = 0.0
+        total = sum(weights.values())
+        if total <= 0:
+            return self.weights.as_dict()
+        return {key: value / total for key, value in weights.items()}
+
     # ------------------------------------------------------------------
     def location_score(self, job: Job) -> tuple[float, str]:
         radius = max(1.0, self.profile.radius_km)
@@ -249,7 +275,7 @@ class Ranker:
         if why:
             content_reasons.append(why)
 
-        weights = self.weights.as_dict()
+        weights = self.effective_weights()
         total = sum(parts[key] * weights.get(key, 0.0) for key in parts)
         job.score = round(total * 100.0, 2)
         job.breakdown = {k: round(v, 4) for k, v in parts.items()}

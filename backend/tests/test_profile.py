@@ -45,6 +45,53 @@ async def test_cv_upload_extracts_profile(auth_client: AsyncClient, cv_path: Pat
     assert isinstance(body["warnings"], list)
 
 
+async def test_real_cv_does_not_get_a_false_software_group(
+    auth_client: AsyncClient, cv_path: Path
+):
+    """The shipping CV mentions "Central Java"; that is not the Java language."""
+    res = await auth_client.post(
+        "/api/cv", files={"file": ("cv.pdf", cv_path.read_bytes(), "application/pdf")}
+    )
+    assert res.status_code == 200, res.text
+    groups = [g["name"] for g in res.json()["profile"]["skill_groups"]]
+    assert "Rekayasa perangkat lunak" not in groups, groups
+    assert "Logistik & supply chain" in groups, groups
+
+
+async def test_second_cv_upload_does_not_keep_old_skill_groups(auth_client: AsyncClient):
+    """A fresh CV must replace, not inherit, the saved profile's skill groups."""
+    first = await auth_client.post(
+        "/api/cv",
+        files={
+            "file": (
+                "a.txt",
+                b"Budi Santoso\nStaff Export Import\n6 years experience\nfreight forwarding",
+                "text/plain",
+            )
+        },
+    )
+    assert first.status_code == 200, first.text
+    first_groups = [g["name"] for g in first.json()["profile"]["skill_groups"]]
+    assert "Logistik & supply chain" in first_groups
+    saved = await auth_client.put("/api/profile", json={"profile": first.json()["profile"]})
+    assert saved.status_code == 200, saved.text
+
+    second = await auth_client.post(
+        "/api/cv",
+        files={
+            "file": (
+                "b.txt",
+                b"Siti Aminah\nGuru Matematika\n8 tahun mengajar\nkurikulum, penilaian siswa",
+                "text/plain",
+            )
+        },
+    )
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["profile"]["name"] == "Siti Aminah"
+    assert body["profile"]["skill_groups"] == []
+
+
 async def test_missing_profile_needs_cv(auth_client: AsyncClient):
     res = await auth_client.post("/api/cv", files={"file": ("empty.pdf", b"", "application/pdf")})
     assert res.status_code == 400

@@ -16,7 +16,20 @@ from jobradar.http.client import BlockedError, FetchError, PoliteClient
 from jobradar.http.proxies import ProxyPool
 from jobradar.models import Job, SourceReport
 from jobradar.scoring import Ranker
+from jobradar.sources.base import BaseSource
 from jobradar.sources.generic import build_source
+
+# A description at least this long is treated as the real posting body, so the
+# enrichment pass spends no requests on it. Below it, the detail page is likely
+# to add something the ranker cares about.
+ENRICH_MIN_DESCRIPTION_CHARS = 600
+
+# How many detail pages the web-facing entry points fetch when the caller does
+# not say. A crawl from the dashboard should not come back with empty Glints
+# bodies and JobStreet teasers just because nobody ticked a box, so on the
+# platform enrichment is on by default. The CLI keeps its own default of 0: an
+# explicit ``--enrich N`` there is the opt-in.
+DEFAULT_ENRICH = 20
 
 
 @dataclass
@@ -84,26 +97,16 @@ def select_sources(
 async def _run_one(
     source_cfg: SourceConfig,
     client: PoliteClient,
-    config: AppConfig,
+    adapter: BaseSource,
     *,
-    max_keywords: int,
-    max_pages: int | None,
     verbose: bool,
 ) -> tuple[list[Job], SourceReport]:
     report = SourceReport(
         source=source_cfg.id, name=source_cfg.name, enabled=source_cfg.enabled
     )
-    session = client.session_for(source_cfg)
+    session = adapter.session
     started = time.monotonic()
     try:
-        adapter = build_source(
-            source_cfg,
-            session,
-            config.profile,
-            max_keywords=max_keywords,
-            max_pages=max_pages,
-            verbose=verbose,
-        )
         result = await adapter.fetch()
         report.jobs_found = len(result.jobs)
         report.endpoint_used = result.endpoint_used
@@ -176,6 +179,7 @@ async def run_pipeline(
     refresh: bool = False,
     verbose: bool = False,
     min_score: float = 0.0,
+    enrich: int = 0,
     store: Store | None = None,
 ) -> RunResult:
     profile = config.profile
@@ -188,7 +192,7 @@ async def run_pipeline(
         center=profile.center_label,
         radius_km=profile.radius_km,
         started_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
-        weights=Ranker.from_profile(profile).weights.as_dict(),
+        weights=Ranker.from_profile(profile).effective_weights(),
     )
     if not sources:
         result.notes.append("tidak ada sumber aktif")
@@ -210,17 +214,25 @@ async def run_pipeline(
         proxy_pool=proxy_pool,
         verbose=verbose,
     )
+    # One adapter (and therefore one HTTP session) per source, built here so it
+    # is still available, with its session, after the gather — the enrichment
+    # pass reuses the same identity and cookie jar to fetch detail pages.
+    adapters: dict[str, BaseSource] = {}
+    for source in sources:
+        session = client.session_for(source)
+        adapters[source.id] = build_source(
+            source,
+            session,
+            profile,
+            max_keywords=max_keywords,
+            max_pages=max_pages,
+            verbose=verbose,
+        )
+
     started = time.monotonic()
     try:
         tasks = [
-            _run_one(
-                source,
-                client,
-                config,
-                max_keywords=max_keywords,
-                max_pages=max_pages,
-                verbose=verbose,
-            )
+            _run_one(source, client, adapters[source.id], verbose=verbose)
             for source in sources
         ]
         gathered = await asyncio.gather(*tasks, return_exceptions=True)
@@ -244,16 +256,24 @@ async def run_pipeline(
 
         result.cache = store.cache_stats()
         result.limiter = client.limiter.snapshot()
+
+        # ---- post-processing (sessions still open for enrichment) --------
+        unique = _merge_duplicates(raw)
+        for job in unique:
+            annotate_distance(job, profile.center_lat, profile.center_lon)
+
+        ranker = Ranker.from_profile(profile, include_far=include_far)
+        scored = [ranker.score(job) for job in unique]
+        enriched = 0
+        if enrich > 0:
+            enriched = await _enrich_top(adapters, scored, ranker, enrich, verbose)
+            if enriched:
+                # A richer body changes skills/sector/seniority, so re-score
+                # before the filter and ranking below run.
+                scored = [ranker.score(job) for job in scored]
     finally:
         await client.aclose()
 
-    # ---- post-processing ------------------------------------------------
-    unique = _merge_duplicates(raw)
-    for job in unique:
-        annotate_distance(job, profile.center_lat, profile.center_lon)
-
-    ranker = Ranker.from_profile(profile, include_far=include_far)
-    scored = [ranker.score(job) for job in unique]
     kept = [
         job
         for job in scored
@@ -266,6 +286,8 @@ async def run_pipeline(
     result.seconds = round(time.monotonic() - started, 2)
     result.finished_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
+    if enriched:
+        result.notes.append(f"{enriched} lowongan diperkaya dari halaman detail")
     dropped = len(scored) - len(kept)
     result.notes.append(
         f"{len(raw)} lowongan mentah -> {len(unique)} unik -> {len(kept)} lolos filter"
@@ -278,6 +300,39 @@ async def run_pipeline(
     if owns_store:
         store.close()
     return result
+
+
+async def _enrich_top(
+    adapters: dict[str, BaseSource],
+    scored: list[Job],
+    ranker: Ranker,
+    limit: int,
+    verbose: bool,
+) -> int:
+    """Fetch detail pages for the best postings that lack a full description.
+
+    Only postings the ranker would actually keep are enriched, and only those
+    whose description is still thin — spending a request on top-ranked jobs that
+    already carry a body is pure waste. Returns how many bodies improved.
+    """
+    ranked = sorted(scored, key=lambda j: -j.score)
+    attempted = improved = 0
+    for job in ranked:
+        if attempted >= limit:
+            break
+        if not ranker.within_radius(job):
+            continue
+        if len(job.description or "") >= ENRICH_MIN_DESCRIPTION_CHARS:
+            continue
+        adapter = adapters.get(job.source)
+        if adapter is None:
+            continue
+        attempted += 1
+        if await adapter.enrich(job):
+            improved += 1
+    if verbose and attempted:
+        print(f"  enrich: {improved}/{attempted} deskripsi diperkaya dari halaman detail")
+    return improved
 
 
 def job_distance_known(job: Job) -> bool:

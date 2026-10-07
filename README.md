@@ -54,6 +54,14 @@ Beberapa keputusan desain yang penting:
   dipetakan dianggap di luar radius (kecuali `work_mode` remote), sehingga
   tidak lagi muncul sebagai hasil utama; tetap tersimpan di section "lowongan
   mentah — di luar filter".
+- **Bobot mati dibuang otomatis.** Komponen yang skornya konstan untuk sebuah
+  profil (mis. `sector` pada templat multi-user yang sengaja kosong, atau
+  `skills` pada CV yang tidak menyebut satu pun skill) tidak lagi menahan
+  12–24% bobot secara sia-sia. Bagiannya dibagikan ulang ke komponen yang
+  benar-benar membedakan lowongan (`Ranker.effective_weights()`), sehingga
+  rentang skor lebih lebar dan bobot yang ditampilkan UI sama dengan yang
+  dipakai mesin. Profil pribadi `config/profile.yaml` yang lengkap tidak
+  terpengaruh (bobot efektif = bobot terdeklarasi).
 
 ---
 
@@ -102,6 +110,9 @@ Opsi `run` yang sering dipakai:
 --allow-risky              nyalakan LinkedIn & Indeed (baca bagian 6 dulu)
 --min-score 45             buang lowongan berskor rendah
 --top 25                   jumlah rekomendasi di konsol
+--enrich 20                ambil halaman detail 20 lowongan teratas yang
+                           deskripsinya masih tipis, lalu skor ulang
+                           (CLI: default 0 = mati; di web/dashboard: default ON)
 ```
 
 Output di `data/out/`: `jobs.csv`, `jobs.xlsx`, `laporan.md`, `jobs.json`.
@@ -143,8 +154,9 @@ jobradar/
     ua.py               pool User-Agent + header Sec-CH-UA yang konsisten
     proxies.py          pool proxy opsional, sadar kesehatan, default OFF
   sources/
-    base.py             kontrak adapter + pagination + konstruksi Job
+    base.py             kontrak adapter + pagination + konstruksi Job + enrich()
     extract.py          penjalanan JSON path, selector CSS, payload __NEXT_DATA__
+    detail.py           ekstraksi deskripsi dari halaman detail (--enrich N)
     generic.py          engine json | html | nextdata
 ```
 
@@ -199,7 +211,7 @@ Karena itu keduanya `enabled: false`.
 | CSV / Markdown | ✅ | `data/out/jobs.csv`, `data/out/laporan.md` |
 | Dashboard | ✅ | diuji lewat HTTP: `/` 200 text/html, `/api/health`, `/api/jobs`, route tak dikenal 404; otomatis memakai riwayat SQLite bila `jobs.json` belum ada |
 | Dashboard dinamis | ✅ | diuji lewat HTTP: register/login → `401` sebelum login, unggah CV asli (`CV_...pdf` → 4.876 karakter), simpan profil, geocode Tebet, pratinjau 92 area, preflight `ok` dengan 6 portal |
-| Test otomatis | ✅ | 208 test lulus — `python3 -m unittest discover -s tests` |
+| Test otomatis | ✅ | 246 test lulus — `python3 -m unittest discover -s tests` |
 | `diagnose` live | ✅ | 9 portal diprobe ke endpoint asli: 8 hidup, 1 butuh kuota — lihat bagian 7 |
 
 ---
@@ -234,7 +246,7 @@ dari ~50 request per portal per hari.
 
 ### Sudah selesai
 
-**Test otomatis — 171 test, tanpa jaringan.**
+**Test otomatis — 246 test (plus 30 test backend), tanpa jaringan.**
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -244,7 +256,7 @@ python3 -m unittest discover -s tests -v
 |---|---|
 | `tests/test_textutil.py` | normalisasi, `strip_html`, parsing umur posting (termasuk ISO dengan sufiks `Z`), deteksi pengalaman & work mode |
 | `tests/test_geo.py` | haversine, resolver lokasi (kecamatan menang atas kota kabur), `annotate_distance`, cakupan radius |
-| `tests/test_scoring.py` | `term_hit` word-boundary (`erp` vs `enterprise`, `do` vs `document`), batas tiap komponen, penalti judul yang di-exclude, normalisasi bobot |
+| `tests/test_scoring.py` | `term_hit` word-boundary (`erp` vs `enterprise`, `do` vs `document`), batas tiap komponen, penalti judul yang di-exclude, normalisasi bobot, `effective_weights()` (bobot `sector`/`skills`/`title` yang mati dibuang lalu dinormalisasi ulang) |
 | `tests/test_limiter.py` | 429 → jeda 2×, `Retry-After`, peluruhan saat sukses, circuit breaker, penjadwalan slot berikutnya |
 | `tests/test_extract.py` | `dig`, `discover_item_path`, `first_key`, `maybe_json`, payload `__NEXT_DATA__`, selector CSS, penolakan daftar feature-flag/filter, `item_paths` terkonfigurasi menang atas pencarian struktural |
 | `tests/test_xlsx.py` | semua part XML well-formed, escaping karakter khusus, autofilter, sanitasi nama sheet |
@@ -253,11 +265,12 @@ python3 -m unittest discover -s tests -v
 | `tests/test_ua.py` | `Accept-Encoding` hanya mengiklankan encoding yang bisa didekode |
 | `tests/test_sources.py` | `parse_page()` tidak menghabiskan kunci dedupe instansi; token `url_template` (termasuk path bertitik); warm-up CSRF sekali saja dan diulang di tiap request API |
 | `tests/test_client.py` | kunci cache HTTP memisahkan dua request POST yang hanya beda body |
-| `tests/test_dashboard.py` | route `/`, `/api/jobs`, `/api/health`; fallback payload ke riwayat SQLite; state kosong tidak error; alur auth/wizard lewat HTTP (register → `401` saat belum login → unggah CV → simpan profil → lokasi → preflight → status crawl); worker latar belakang menulis laporan & melaporkan error |
+| `tests/test_dashboard.py` | route `/`, `/api/jobs`, `/api/health`; fallback payload ke riwayat SQLite; state kosong tidak error; alur auth/wizard lewat HTTP (register → `401` saat belum login → unggah CV → simpan profil → lokasi → preflight → status crawl); worker latar belakang menulis laporan, melaporkan error, dan memakai `DEFAULT_ENRICH` saat opsi `enrich` tidak dikirim; ganti profil/ganti lokasi mengosongkan riwayat lowongan + `out/jobs.json`, sedangkan simpan ulang profil yang sama tidak menghapus hasil |
 | `tests/test_users.py` | hash `pbkdf2` (salt beda tiap panggilan, hash rusak ditolak), `UserStore` (email duplikat, password pendek, sesi hidup/mati/kedaluwarsa), `Workspace` (seed profil, path per-user ditulis ulang, round-trip profil) |
-| `tests/test_cvparse.py` | ekstraksi teks (teks biasa lolos, input kosong/PDF rusak error, koreksi offset font subset), draft profil dari CV, fallback ke template, validasi profil |
+| `tests/test_cvparse.py` | ekstraksi teks (teks biasa lolos, input kosong/PDF rusak error, koreksi offset font subset), draft profil dari CV, fallback ke template, validasi profil, heuristik anti-salah-baca (header CV bukan nama, label/gelar dilepas, rentang tahun tak dihitung ganda, baris kontak bukan headline, headline dari baris peran, judul cocok tanpa urutan kata, keyword dipimpin judul) |
 | `tests/test_preflight.py` | checklist sehat `ok`, tanpa portal aktif `fail`, profil kurang `fail`, radius tanpa area `warn`, ringkasan probe live |
 | `tests/test_report.py` | label status portal: `ok` hanya bila ada lowongan, `gagal` hanya untuk blokir/error, sisanya `kosong` |
+| `tests/test_enrich.py` | `extract_description` (selector CSS, JSON embedded + pemilihan `record_id`, fallback `<meta>`, input kosong), `BaseSource.enrich` (isi deskripsi + refresh `work_mode`, tidak menimpa deskripsi yang lebih panjang, lewati tanpa URL, error HTTP tidak melempar), dan `run_pipeline(enrich=N)` (skor `skills` naik setelah enrich, tanpa `enrich` tidak ada fetch detail) |
 
 **Bug yang ditemukan test dan sudah diperbaiki.**
 
@@ -278,6 +291,21 @@ python3 -m unittest discover -s tests -v
 | `diagnose` hanya memprobe keyword pertama | portal yang endpointnya hidup tapi keyword pertamanya tidak cocok (Tech in Asia, Talentics) dilaporkan "mati" | `diagnose` menyapu seluruh keyword sampai ada hasil, lalu menampilkan keyword yang berhasil |
 | Portal bergantung data yang dirender klien tanpa jalur JSON | Dealls/Tech in Asia/Talentics selalu 0 item | mesin `nextdata` + Algolia + warm-up sesi/CSRF — lihat bagian 7A |
 | laporan menandai portal tanpa hasil sebagai "gagal" | Tech in Asia tampak rusak padahal endpointnya sehat dan hanya tidak punya lowongan yang cocok | `status_label()`: `gagal` khusus blokir/error transport, selain itu `kosong` disertai alasan |
+| `cvparse._guess_name` menerima baris boilerplate | `"Curriculum Vitae"` / `"Professional Summary"` (baris kapital 2–4 kata pertama) jadi nama kandidat; profil dapat nama palsu, validator lolos, laporan salah header | baris yang kata-katanya ada di daftar boilerplate (`curriculum`, `summary`, `experience`, `education`, `skills`, …), berakhir `:`, mengandung `|`, atau mengandung digit/`@` dilewati |
+| `cvparse._guess_years` menjumlahkan rentang tahun mentah | dua peran yang tumpang tindih (2019–2025 dan 2020–2022) terhitung 8 tahun, bukan 6; `years_experience` membengkak → skor `seniority` dan label level salah | rentang digabung dulu (`_merge_year_spans`), irisan hanya dihitung sekali |
+| `cvparse._guess_headline` menerima baris kontak | baris `"Jakarta \| email \| 0812…"` jadi headline — teks yang ditampilkan ke user salah | baris dengan digit/`@`/URL atau lebih dari 4 segmen dilewati |
+| `cvparse._guess_languages` mengabaikan `fallback_to_template` | CV tanpa bagian bahasa tetap mewarisi `English (professional)` dari templat di alur multi-user, melanggar janji isolasi "tidak mewarisi data templat" | fallback dihormati (`_guess_languages(..., fallback=...)`); parameter sama juga diterapkan ke `work_modes` |
+| `cvparse._guess_keywords` menaruh term skill sebelum judul | keyword pencarian portal dipenuhi token generik (`word`, `api`) alih-alih judul target/`freight forwarding` | judul primary/secondary dulu, lalu term skill multi-kata, baru token tunggal |
+| judul target hanya cocok bila frasa persis | CV yang menulis "Export Import Staff" tidak cocok ke target "staff export import"; hasil `titles_primary` jadi kasar/ sedikit | `_title_matches` mencocokkan tanpa urutan (semua token signifikan ada) — CV asli naik dari 3 → 5 judul utama dan 8 judul sekunder |
+| `cvparse._guess_name` menolak nama berlabel/bergelar | `Nama: Budi Santoso` jadi `"Nama: Budi Santoso"`; nama bergelar `Ir. … S.T.` ikut terbawa atau ditolak; nama 5 kata ditolak | label (`Nama:`/`Name:`) dibuang, honorifik (`Ir.`, `Hj.`) dan gelar beritik (`S.T.`, `M.Sc.`) dilepas, batas dilonggarkan ke 5 kata, pemindaian 15 baris |
+| `cvparse._guess_headline` hanya menerima baris ber-`\|` | CV tanpa pemisah `\|` selalu kehilangan headline (medan wajib → wizard memblokir) | fallback baru: baris di dekat nama yang memuat kata peran (`officer`, `staff`, `logistik`, …) dan bukan header bagian/kontak |
+| pencocokan skill menerima token tunggal yang ambigu | CV logistik yang menyebut lokasi "Central Java" tetap mendapat kelompok **"Rekayasa perangkat lunak"** walau tidak ada satu pun skill pemrograman; `api` (kata Indonesia untuk api kebakaran) juga memicu kelompok yang sama | `_AMBIGUOUS_TERMS` (`java`, `api`, `node`, `react`, `spring`, …) tidak lagi membuat kelompok sendirian — harus ada term tegas lain di kelompok yang sama atau dua term ambigu sekaligus |
+| `dashboard._upload_cv` memakai `config/profile.yaml` (profil pribadi) sebagai templat CV **dengan fallback aktif** | setelah profil tersimpan, mengunggah CV lain yang tidak cocok apa pun tetap menampilkan seluruh kelompok skill lama (`Dokumen kepabeanan`, `Bill of Lading & Delivery Order`, …) di wizard — "kelompok skill masih ada data lama" | templat netral `profile.template.yaml` didahulukan (fallback ke `profile.yaml` untuk config lama) dan `draft_profile(..., fallback_to_template=False)`, jadi skill/judul/keyword draft selalu berasal dari CV yang baru — sama seperti alur backend |
+| hasil crawl nyampur dua profil (backend) | `job_postings` menyimpan skor per `(user_id, job_id)` dan tidak pernah dihapus, jadi setelah menyimpan profil kandidat lain lowongan **kandidat pertama tetap muncul** dengan skornya yang lama — daftar mencampur dua orang | `PUT /profile` dan `POST /location` menghapus posting user itu ketika profil/pusatnya benar-benar berubah (`clear_postings`), jadi skor hanya pernah berasal dari profil yang menghasilkannya; simpan ulang yang identik tetap mempertahankan hasil |
+| hasil crawl nyampur dua profil (dashboard stdlib) | riwayat SQLite per user dan `out/jobs.json` dari profil lama dibiarkan, sedangkan `_result_from_store` menempelkan bobot profil **baru** ke lowongan lama | `Store.purge_jobs()` baru; `_save_profile`/`_save_location` mengosongkan riwayat + `out/jobs.json` saat profil berubah, dan tidak menyentuhnya saat profil sama |
+| `cache --purge-jobs` menulis lewat `store._conn` (API privat) | maintenance bergantung pada detail internal cache; mudah rusak saat skema berubah | diganti `Store.purge_jobs()` (publik) dan melaporkan jumlah baris yang dihapus |
+| pesan hasil kosong menyuruh menjalankan CLI di mode multi-user | setelah mengganti profil (atau di akun baru), tab hasil menampilkan “Jalankan `python -m jobradar run`” — perintah itu menulis ke `config/`, bukan ke workspace user, jadi tidak akan pernah mengisi hasilnya | `_empty_payload(..., wizard=True)` dipakai pada alur multi-user: pesannya mengarahkan ke langkah 5 wizard |
+| crawl bisa berjalan dengan profil lama di web | tab Hasil memakai daftar lama (`if (!jobs) loadJobs()`) sehingga hasil yang sudah dibatalkan server tetap tampil; dan menekan “mulai crawl” setelah mengunggah CV baru bisa mengirim crawl dengan **profil tersimpan yang lama** | tab Hasil selalu me-refresh; `startCrawl` menyimpan draft profil dulu (`PUT /profile`) sebelum `POST /crawls` |
 | `url_template` salah field untuk tiga portal | Kalibrr menautkan ke halaman perusahaan (`/c/<slug>/jobs`), Glints dan JobStreet ke `/.../jobs/` kosong → link di dashboard/report tidak membuka lowongan yang dimaksud | Kalibrr `{company.code}/jobs/{id}/{slug}`, Glints `{title_slug}/{id}` (token `title_slug` baru: slug dari judul), JobStreet `/id/job/{id}`; `field_keys` JobStreet juga menambah lokasi/gaji/tanggal/tipe |
 
 Optimisasi kecil: `load_config` dulu membaca `sources.yaml` dua kali (kini sekali),
@@ -399,10 +427,24 @@ Untuk portal baru yang ternyata juga SPA, **prosedur 5 menit** tetap berlaku:
 
 #### C. Peningkatan kualitas ranking (prioritas 3)
 
-- **Enrichment halaman detail.** Saat ini deskripsi lowongan banyak yang kosong
-  karena halaman daftar tidak memuatnya, sehingga skor `skills` bergantung pada
-  judul saja. Rencana: tambah `--enrich N` yang mengambil N lowongan teratas
-  untuk melengkapi deskripsi sebelum skor akhir dihitung.
+- **Enrichment halaman detail — aktif secara default di web dan dashboard.**
+  Deskripsi lowongan sering kosong karena halaman daftar tidak memuatnya (Glints
+  kosong, JobStreet hanya teaser), sehingga skor `skills` dan `sector` hanya
+  menilai judul. Pass ini mengambil halaman detail N lowongan teratas yang
+  deskripsinya masih tipis (di dalam radius), mengisi deskripsinya lewat
+  `jobradar/sources/detail.py` (selector CSS → JSON embedded → `<meta>`, dengan
+  `record_id` untuk memilih record yang benar), menghitung ulang field turunan
+  (`years_required`, `work_mode`), lalu **menjalankan ulang penilaian** sebelum
+  filter dan ranking. Sesi HTTP yang sama dipakai, jadi identitas dan cookie
+  tetap konsisten dan jeda sopan per domain tetap berlaku. Blok `detail:` per
+  portal di `config/sources.yaml` bersifat opsional (default generik sudah
+  menangani sebagian besar portal).
+  - **Web & dashboard:** field "Perbaiki deskripsi (N lowongan teratas)" di
+    langkah 5, nilai awal **20**. Kalau opsi ini tidak dikirim sama sekali
+    (panggilan API langsung), `jobradar.pipeline.DEFAULT_ENRICH` (20) yang
+    dipakai; kirim `0` untuk mematikannya.
+  - **CLI:** tetap opt-in — `run --enrich N` (default 0 = mati), supaya crawl
+    dari terminal tidak menambah request tanpa diminta.
 - **Kalibrasi bobot.** Setelah ada 50–100 lowongan nyata, bandingkan
   `laporan.md` dengan penilaian manual Anda, lalu sesuaikan `weights` di
   `config/profile.yaml`. Bisa dicoba lebih dulu dengan `--min-score 45`.
@@ -545,9 +587,9 @@ Tanpa Postgres, backend tetap jalan dengan SQLite:
 `DATABASE_URL="sqlite+aiosqlite:///./data/platform.db"`.
 
 ### Verifikasi
-
-- `cd backend && .venv/bin/python -m pytest -q` — 18 test (auth, profil/CV,
-antrean, isolasi antar-user, worker) di SQLite, tanpa jaringan.
+- `cd backend && .venv/bin/python -m pytest -q` — 30 test (auth, profil/CV,
+  antrean, isolasi antar-user, worker, opsi crawl, "skor milik profil yang
+  menghasilkannya") di SQLite, tanpa jaringan.
 - `cd web && npm run typecheck && npm run build` — lolos.
 - Uji end-to-end lewat BFF (backend + `next start`): register `201`, unggah CV
 asli → `pypdf` mengekstrak 4.950 karakter, simpan profil `200` (0 peringatan),

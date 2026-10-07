@@ -47,7 +47,7 @@ async def list_jobs(
         from jobradar.config import Profile
         from jobradar.scoring import Ranker
 
-        weights = Ranker.from_profile(Profile.from_dict(profile)).weights.as_dict()
+        weights = Ranker.from_profile(Profile.from_dict(profile)).effective_weights()
     except Exception:  # noqa: BLE001 - weights are cosmetic; never fail the list
         weights = {}
 

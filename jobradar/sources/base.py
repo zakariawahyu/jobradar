@@ -10,6 +10,7 @@ from typing import Any, Iterable, Sequence
 from jobradar.config import Profile, SourceConfig
 from jobradar.http.client import BlockedError, FetchError, Session
 from jobradar.models import Job
+from jobradar.sources.detail import extract_description
 from jobradar.textutil import (
     detect_work_mode,
     extract_years_experience,
@@ -263,6 +264,56 @@ class BaseSource(abc.ABC):
         job.posted_days = parse_age_days(job.posted_raw)
         job.years_required = extract_years_experience(f"{job.title} {clean_desc}")
         return job
+
+    # ------------------------------------------------------------------
+    def refresh_derived(self, job: Job) -> None:
+        """Recompute fields that depend on the description text.
+
+        ``make_job`` derives these from whatever the list endpoint returned; a
+        richer body from the detail page can change both, so the enrichment
+        pass re-runs the same extraction before the job is re-scored.
+        """
+        blob = f"{job.title} {job.description}"
+        job.years_required = extract_years_experience(blob)
+        if not job.work_mode:
+            job.work_mode = detect_work_mode(job.description)
+
+    async def enrich(self, job: Job) -> bool:
+        """Fetch a posting's detail page and fill in its description.
+
+        Returns ``True`` only when this call made the description longer, so
+        the caller can report how many postings were actually improved. A
+        missing URL, a transport failure, or a page without a usable body all
+        return ``False`` without raising — enrichment is best-effort and must
+        never sink a run.
+        """
+        url = job.url or ""
+        if not url.startswith(("http://", "https://")):
+            return False
+        conf = dict(self.cfg.detail or {})
+        headers = {str(k): self.render(str(v)) for k, v in (conf.get("headers") or {}).items()}
+        headers = {**self.warmup_headers, **headers}
+        try:
+            response = await self.session.get(url, headers=headers)
+        except (FetchError, BlockedError) as exc:
+            self.log(f"enrich gagal {url}: {exc}")
+            return False
+        if not response.ok:
+            self.log(f"enrich HTTP {response.status} {url}")
+            return False
+        description = extract_description(
+            response.text,
+            selectors=conf.get("selectors") or [],
+            json_paths=conf.get("json_paths") or [],
+            meta=conf.get("meta") or [],
+            record_id=job.source_id,
+        )
+        if len(description) <= len(job.description or ""):
+            return False
+        job.description = description
+        self.refresh_derived(job)
+        self.log(f"enrich {job.title[:40]!r} -> {len(description)} karakter")
+        return True
 
     def dedupe(self, jobs: Iterable[Job]) -> list[Job]:
         """Drop repeats within a single source run."""

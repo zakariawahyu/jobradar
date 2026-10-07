@@ -10,6 +10,18 @@
 #   circuit_*      breaker: berhenti sebentar setelah N kegagalan berturut
 #
 # Portal `risk: high` sengaja `enabled: false`. Nyalakan dengan --allow-risky.
+#
+# Blok `detail` (opsional) dipakai oleh `run --enrich N`: halaman detail N
+# lowongan teratas diambil untuk melengkapi deskripsi sebelum skor akhir
+# dihitung. Ekstraktornya sudah punya default generik (selector umum, payload
+# __NEXT_DATA__/JSON, lalu <meta>), jadi portal hanya perlu blok ini bila
+# markup-nya tidak lazim. Contoh:
+#
+#     detail:
+#       selectors: [".job-description", "[data-testid='jobDescription']"]
+#       json_paths: ["props.pageProps.job.description"]
+#       meta: ["og:description"]
+#       headers: { "Accept-Language": "id-ID" }
 # ---------------------------------------------------------------------------
 
 app:
@@ -277,6 +289,10 @@ sources:
       salary: ["salaryLabel"]
       employment_type: ["workTypes", "workType"]
       description: ["teaser"]
+    # Daftar hanya mengirim `teaser` (pendek). Halaman detail memuat badan
+    # lowongan di blok `jobAdDetails`; dipakai oleh `run --enrich N`.
+    detail:
+      selectors: ["[data-automation='jobAdDetails']"]
     max_pages: 3
     pagination: { style: page, param: page, size: 20, base: 1 }
     endpoints:

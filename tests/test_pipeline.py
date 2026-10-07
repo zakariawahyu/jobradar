@@ -85,6 +85,8 @@ def fixture_jobs() -> dict[str, list[Job]]:
 class FakeAdapter:
     def __init__(self, jobs: list[Job]) -> None:
         self._jobs = jobs
+        # ``_run_one`` reads per-source request stats off the adapter's session.
+        self.session = mock.Mock(stats=mock.Mock(requests=0, throttled=0, from_cache=0))
 
     async def fetch(self) -> FetchResult:
         return FetchResult(list(self._jobs), endpoint_used="fake://endpoint", message="ok")

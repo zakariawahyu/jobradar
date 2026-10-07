@@ -426,6 +426,18 @@ export default function Dashboard() {
     setError("");
     setBusy(true);
     try {
+      // A crawl always runs against the *saved* profile, so persist the draft
+      // the user is looking at first. Otherwise re-uploading a CV and hitting
+      // "mulai crawl" would silently rank with the previous candidate.
+      if (profile) {
+        const saved = await sendJson<{ profile: Profile; warnings: Warning[] }>(
+          "/profile",
+          "PUT",
+          { profile },
+        );
+        setProfile(saved.profile);
+        setWarnings(saved.warnings ?? []);
+      }
       const data = await sendJson<Crawl>("/crawls", "POST", options);
       setCrawl(data);
     } catch (err) {
@@ -480,7 +492,9 @@ export default function Dashboard() {
               className={`tab ${tab === "results" ? "active" : ""}`}
               onClick={() => {
                 setTab("results");
-                if (!jobs) loadJobs();
+                // Always refresh: a profile/location change invalidates the
+                // previous results server-side, so a cached list can be stale.
+                loadJobs();
               }}
             >
               <IconChart /> Hasil
@@ -961,6 +975,7 @@ function StepRun({
   const [maxKeywords, setMaxKeywords] = useState(5);
   const [maxPages, setMaxPages] = useState(1);
   const [minScore, setMinScore] = useState(0);
+  const [enrich, setEnrich] = useState(20);
   const [refresh, setRefresh] = useState(false);
   const [risky, setRisky] = useState(false);
   const [far, setFar] = useState(false);
@@ -983,7 +998,16 @@ function StepRun({
           <label htmlFor="run-minscore">Skor minimum</label>
           <input id="run-minscore" type="number" min={0} max={100} value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} />
         </div>
+        <div className="field">
+          <label htmlFor="run-enrich">Perbaiki deskripsi (N lowongan teratas)</label>
+          <input id="run-enrich" type="number" min={0} max={100} value={enrich} onChange={(e) => setEnrich(Number(e.target.value))} />
+        </div>
       </div>
+      <p className="hint" style={{ marginTop: 0 }}>
+        Sebagian portal (mis. Glints, JobStreet) tidak memuat isi lowongan di halaman daftar, sehingga
+        skor skill dinilai dari judul saja. Nilai di atas menentukan berapa halaman detail yang dibuka
+        untuk melengkapi lowongan skor tertinggi. Isi 0 untuk melewatinya.
+      </p>
       <div className="row">
         <label className="inline" htmlFor="run-refresh">
           <input id="run-refresh" type="checkbox" checked={refresh} onChange={(e) => setRefresh(e.target.checked)} /> abaikan cache
@@ -1000,7 +1024,7 @@ function StepRun({
           className="btn primary"
           disabled={busy || !!active}
           onClick={() =>
-            onStart({ max_keywords: maxKeywords, max_pages: maxPages, min_score: minScore, refresh, allow_risky: risky, include_far: far })
+            onStart({ max_keywords: maxKeywords, max_pages: maxPages, min_score: minScore, enrich, refresh, allow_risky: risky, include_far: far })
           }
         >
           <IconRocket /> Mulai crawl

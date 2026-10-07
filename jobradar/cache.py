@@ -228,6 +228,17 @@ class Store:
         ).fetchall()
         return [json.loads(row["payload"]) for row in rows]
 
+    def purge_jobs(self) -> int:
+        """Delete every stored job and return how many were removed.
+
+        Scores only mean something for the profile that produced them, so the
+        dashboard empties this table when the candidate changes instead of
+        letting two profiles' results pile up in the same history.
+        """
+        cursor = self._conn.execute("DELETE FROM jobs")
+        self._conn.commit()
+        return int(cursor.rowcount)
+
     def job_count(self) -> int:
         row = self._conn.execute("SELECT COUNT(*) AS n FROM jobs").fetchone()
         return int(row["n"])

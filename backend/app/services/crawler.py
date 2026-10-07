@@ -5,20 +5,24 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from jobradar.config import AppConfig
 from jobradar.models import Job
-from jobradar.pipeline import RunResult, run_pipeline, write_json
+from jobradar.pipeline import DEFAULT_ENRICH, RunResult, run_pipeline, write_json
 from jobradar.report import write_csv, write_markdown, write_xlsx_report
 
 from app.models import JobPosting, utcnow
 
-__all__ = ["execute_crawl", "persist_postings", "write_reports"]
+__all__ = ["clear_postings", "execute_crawl", "persist_postings", "write_reports"]
 
 
 async def execute_crawl(config: AppConfig, options: dict[str, Any]) -> RunResult:
+    # A dashboard crawl leaves ``enrich`` unset when the user did not change the
+    # wizard field, which means "use the platform default". Sending 0 explicitly
+    # (the field set to 0) still turns the detail pass off.
+    enrich = options.get("enrich")
     return await run_pipeline(
         config,
         only=options.get("sources") or None,
@@ -29,6 +33,7 @@ async def execute_crawl(config: AppConfig, options: dict[str, Any]) -> RunResult
         allow_risky=bool(options.get("allow_risky")),
         refresh=bool(options.get("refresh")),
         min_score=float(options.get("min_score") or 0.0),
+        enrich=DEFAULT_ENRICH if enrich is None else int(enrich),
     )
 
 
@@ -41,6 +46,19 @@ def write_reports(result: RunResult, out_dir: Path) -> dict[str, str]:
         "json": write_json(result, out_dir / "jobs.json"),
     }
     return {key: str(value) for key, value in paths.items()}
+
+
+async def clear_postings(db: AsyncSession, user_id: str) -> int:
+    """Drop every stored posting for ``user_id``.
+
+    A posting carries the score it earned against one specific profile, so when
+    that profile (or the location that drives distance) changes, the stored
+    rows describe a different candidate. Clearing them keeps ``/api/jobs`` from
+    mixing two people's results.
+    """
+    result = await db.execute(delete(JobPosting).where(JobPosting.user_id == user_id))
+    await db.commit()
+    return int(result.rowcount or 0)
 
 
 async def persist_postings(

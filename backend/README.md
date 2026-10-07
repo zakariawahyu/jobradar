@@ -172,6 +172,13 @@ butuh header `Authorization: Bearer <token>`.
 
 Status crawl: `queued → running → done` (atau `error` / `cancelled`).
 
+**Aturan kepemilikan skor.** Setiap posting hanya berarti untuk profil yang
+menghasilkannya. Karena itu `PUT /api/profile` dan `POST /api/location`
+menghapus posting user tersebut begitu profil/pusat berubah (`clear_postings`),
+jadi `/api/jobs` tidak pernah mencampur hasil dua kandidat. Menyimpan profil
+yang identik tidak menghapus apa pun — hasil crawl terakhir tetap ada, cukup
+jalankan crawl lagi setelah mengganti CV.
+
 ### 5c. Contoh dengan curl
 
 ```bash
@@ -213,8 +220,15 @@ curl -s "$BASE/api/jobs?min_score=45" -H "$AUTH"
 
 Opsi `POST /api/crawls` (semua opsional): `sources` (daftar id portal),
 `max_keywords`, `max_pages`, `min_score`, `include_far`, `allow_risky`,
-`refresh`. Portal berisiko (LinkedIn/Indeed) hanya jalan dengan
-`allow_risky: true` — baca [`../README.md`](../README.md) bagian legal.
+`refresh`, `enrich` (0–100). Portal berisiko (LinkedIn/Indeed) hanya jalan
+dengan `allow_risky: true` — baca [`../README.md`](../README.md) bagian legal.
+
+**`enrich`** menentukan berapa halaman detail yang dibuka untuk melengkapi
+lowongan skor tertinggi yang deskripsinya masih tipis (Glints mengosongkan
+deskripsi di halaman daftar; JobStreet hanya memberi teaser). Kalau opsi ini
+**tidak dikirim**, dipakai default platform
+`jobradar.pipeline.DEFAULT_ENRICH` = **20**; kirim `0` untuk mematikannya.
+Nilai lain di luar `0..100` ditolak dengan `422`.
 
 ---
 
@@ -262,13 +276,17 @@ Tahapan yang dilaporkan ke UI lewat kolom `phase`: `menunggu` →
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 18 test, tanpa jaringan
+.venv/bin/python -m pytest -q     # 30 test, tanpa jaringan
 ```
 
 Test memakai SQLite sekali-pakai dan crawler palsu (fixture di
 `tests/conftest.py` mengatur environment sebelum `app` diimpor). Yang diuji:
 auth (register/login/token), profil & unggah CV, antrean & pembatalan, isolasi
-antar-user, dan alur worker end-to-end.
+antar-user, alur worker end-to-end, dan pemetaan opsi crawl ke `run_pipeline`
+(termasuk default `enrich`). Dua test terakhir menjaga aturan "skor hanya milik
+profil yang menghasilkannya": menyimpan profil kandidat lain menghapus posting
+lama dari `/api/jobs`, sedangkan menyimpan profil yang sama tidak menghapus apa
+pun.
 
 ---
 

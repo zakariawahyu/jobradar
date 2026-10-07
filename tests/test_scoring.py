@@ -98,6 +98,68 @@ class WeightsTest(unittest.TestCase):
         self.assertAlmostEqual(sum(ranker.weights.as_dict().values()), 1.0)
 
 
+class EffectiveWeightsTest(unittest.TestCase):
+    """Components that cannot vary must not keep diluting the score."""
+
+    def _sparse(self, **overrides):
+        payload = {
+            "titles_primary": ["staff admin"],
+            "skill_groups": [{"name": "Office", "weight": 1.0, "terms": ["excel"]}],
+            "weights": {
+                "title": 1,
+                "skills": 1,
+                "sector": 1,
+                "location": 1,
+                "seniority": 1,
+                "freshness": 1,
+            },
+        }
+        payload.update(overrides)
+        return Profile.from_dict(payload)
+
+    def test_full_profile_keeps_its_declared_weights(self):
+        ranker = Ranker.from_profile(PROFILE)
+        self.assertEqual(ranker.effective_weights(), ranker.weights.as_dict())
+
+    def test_dead_sector_weight_is_redistributed(self):
+        effective = Ranker.from_profile(self._sparse()).effective_weights()
+        self.assertEqual(effective["sector"], 0.0)
+        self.assertAlmostEqual(sum(effective.values()), 1.0)
+        self.assertAlmostEqual(effective["title"], 0.2)
+
+    def test_missing_titles_and_skills_are_dropped(self):
+        profile = Profile.from_dict(
+            {
+                "sector_high": ["trading"],
+                "weights": {
+                    "title": 1,
+                    "skills": 1,
+                    "sector": 1,
+                    "location": 1,
+                    "seniority": 1,
+                    "freshness": 1,
+                },
+            }
+        )
+        effective = Ranker.from_profile(profile).effective_weights()
+        self.assertEqual(effective["title"], 0.0)
+        self.assertEqual(effective["skills"], 0.0)
+        self.assertAlmostEqual(sum(effective.values()), 1.0)
+
+    def test_score_uses_the_effective_weights(self):
+        job = Job(
+            source="test",
+            source_id="1",
+            title="Staff Admin",
+            description="excel",
+            distance_km=2.0,
+            geo_confidence=0.95,
+            posted_days=1.0,
+        )
+        scored = Ranker.from_profile(self._sparse()).score(job)
+        self.assertAlmostEqual(scored.score, 100.0, delta=0.01)
+
+
 class ComponentTest(unittest.TestCase):
     def setUp(self):
         self.ranker = Ranker.from_profile(PROFILE)

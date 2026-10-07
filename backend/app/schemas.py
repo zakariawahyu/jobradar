@@ -111,6 +111,10 @@ class CrawlIn(BaseModel):
     include_far: bool = False
     allow_risky: bool = False
     refresh: bool = False
+    # Detail pages to fetch for the top-ranked postings that lack a full
+    # description. Omitted (None) means the platform default
+    # (``jobradar.pipeline.DEFAULT_ENRICH``); 0 disables the pass.
+    enrich: int | None = Field(default=None, ge=0, le=100)
 
 
 class CrawlOut(BaseModel):
