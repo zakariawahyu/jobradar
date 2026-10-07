@@ -211,7 +211,8 @@ Karena itu keduanya `enabled: false`.
 | CSV / Markdown | ✅ | `data/out/jobs.csv`, `data/out/laporan.md` |
 | Dashboard | ✅ | diuji lewat HTTP: `/` 200 text/html, `/api/health`, `/api/jobs`, route tak dikenal 404; otomatis memakai riwayat SQLite bila `jobs.json` belum ada |
 | Dashboard dinamis | ✅ | diuji lewat HTTP: register/login → `401` sebelum login, unggah CV asli (`CV_...pdf` → 4.876 karakter), simpan profil, geocode Tebet, pratinjau 92 area, preflight `ok` dengan 6 portal |
-| Test otomatis | ✅ | 246 test lulus — `python3 -m unittest discover -s tests` |
+| Test otomatis | ✅ | 255 test lulus — `python3 -m unittest discover -s tests` |
+| Audit QA (level, work mode, HTTP client, guard JWT) | ✅ | 4 modul diperiksa, 5 temuan diperbaiki dengan test yang gagal sebelum perbaikan (plus 2 regresi dari perbaikan level yang ikut ditutup) — lihat tabel bug di 7 |
 | `diagnose` live | ✅ | 9 portal diprobe ke endpoint asli: 8 hidup, 1 butuh kuota — lihat bagian 7 |
 
 ---
@@ -246,7 +247,7 @@ dari ~50 request per portal per hari.
 
 ### Sudah selesai
 
-**Test otomatis — 246 test (plus 30 test backend), tanpa jaringan.**
+**Test otomatis — 255 test (plus 33 test backend), tanpa jaringan.**
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -254,9 +255,9 @@ python3 -m unittest discover -s tests -v
 
 | Berkas | Yang dijamin |
 |---|---|
-| `tests/test_textutil.py` | normalisasi, `strip_html`, parsing umur posting (termasuk ISO dengan sufiks `Z`), deteksi pengalaman & work mode |
+| `tests/test_textutil.py` | normalisasi, `strip_html`, parsing umur posting (termasuk ISO dengan sufiks `Z`), deteksi pengalaman & work mode (`WFH 2 hari, WFO 3 hari` → hybrid, `kerja dari rumah` → remote) |
 | `tests/test_geo.py` | haversine, resolver lokasi (kecamatan menang atas kota kabur), `annotate_distance`, cakupan radius |
-| `tests/test_scoring.py` | `term_hit` word-boundary (`erp` vs `enterprise`, `do` vs `document`), batas tiap komponen, penalti judul yang di-exclude, normalisasi bobot, `effective_weights()` (bobot `sector`/`skills`/`title` yang mati dibuang lalu dinormalisasi ulang) |
+| `tests/test_scoring.py` | `term_hit` word-boundary (`erp` vs `enterprise`, `do` vs `document`), batas tiap komponen, penalti judul yang di-exclude, normalisasi bobot, `effective_weights()` (bobot `sector`/`skills`/`title` yang mati dibuang lalu dinormalisasi ulang), pencocokan level: `Internal Audit` bukan magang, `General Manager` bukan `Manager` biasa, `Chief Operating Officer` bukan `officer` biasa |
 | `tests/test_limiter.py` | 429 → jeda 2×, `Retry-After`, peluruhan saat sukses, circuit breaker, penjadwalan slot berikutnya |
 | `tests/test_extract.py` | `dig`, `discover_item_path`, `first_key`, `maybe_json`, payload `__NEXT_DATA__`, selector CSS, penolakan daftar feature-flag/filter, `item_paths` terkonfigurasi menang atas pencarian struktural |
 | `tests/test_xlsx.py` | semua part XML well-formed, escaping karakter khusus, autofilter, sanitasi nama sheet |
@@ -264,7 +265,7 @@ python3 -m unittest discover -s tests -v
 | `tests/test_pipeline.py` | dedupe lintas portal + pengisian field kosong, `select_sources`, `run_pipeline` penuh dengan adapter palsu, fallback laporan dari SQLite |
 | `tests/test_ua.py` | `Accept-Encoding` hanya mengiklankan encoding yang bisa didekode |
 | `tests/test_sources.py` | `parse_page()` tidak menghabiskan kunci dedupe instansi; token `url_template` (termasuk path bertitik); warm-up CSRF sekali saja dan diulang di tiap request API |
-| `tests/test_client.py` | kunci cache HTTP memisahkan dua request POST yang hanya beda body |
+| `tests/test_client.py` | kunci cache HTTP memisahkan dua request POST yang hanya beda body; response hasil cache tetap melaporkan URL aslinya (bukan kunci cache); `503` diperlakukan sebagai throttle dan menghormati `Retry-After` |
 | `tests/test_dashboard.py` | route `/`, `/api/jobs`, `/api/health`; fallback payload ke riwayat SQLite; state kosong tidak error; alur auth/wizard lewat HTTP (register → `401` saat belum login → unggah CV → simpan profil → lokasi → preflight → status crawl); worker latar belakang menulis laporan, melaporkan error, dan memakai `DEFAULT_ENRICH` saat opsi `enrich` tidak dikirim; ganti profil/ganti lokasi mengosongkan riwayat lowongan + `out/jobs.json`, sedangkan simpan ulang profil yang sama tidak menghapus hasil |
 | `tests/test_users.py` | hash `pbkdf2` (salt beda tiap panggilan, hash rusak ditolak), `UserStore` (email duplikat, password pendek, sesi hidup/mati/kedaluwarsa), `Workspace` (seed profil, path per-user ditulis ulang, round-trip profil) |
 | `tests/test_cvparse.py` | ekstraksi teks (teks biasa lolos, input kosong/PDF rusak error, koreksi offset font subset), draft profil dari CV, fallback ke template, validasi profil, heuristik anti-salah-baca (header CV bukan nama, label/gelar dilepas, rentang tahun tak dihitung ganda, baris kontak bukan headline, headline dari baris peran, judul cocok tanpa urutan kata, keyword dipimpin judul) |
@@ -306,6 +307,11 @@ python3 -m unittest discover -s tests -v
 | `cache --purge-jobs` menulis lewat `store._conn` (API privat) | maintenance bergantung pada detail internal cache; mudah rusak saat skema berubah | diganti `Store.purge_jobs()` (publik) dan melaporkan jumlah baris yang dihapus |
 | pesan hasil kosong menyuruh menjalankan CLI di mode multi-user | setelah mengganti profil (atau di akun baru), tab hasil menampilkan “Jalankan `python -m jobradar run`” — perintah itu menulis ke `config/`, bukan ke workspace user, jadi tidak akan pernah mengisi hasilnya | `_empty_payload(..., wizard=True)` dipakai pada alur multi-user: pesannya mengarahkan ke langkah 5 wizard |
 | crawl bisa berjalan dengan profil lama di web | tab Hasil memakai daftar lama (`if (!jobs) loadJobs()`) sehingga hasil yang sudah dibatalkan server tetap tampil; dan menekan “mulai crawl” setelah mengunggah CV baru bisa mengirim crawl dengan **profil tersimpan yang lama** | tab Hasil selalu me-refresh; `startCrawl` menyimpan draft profil dulu (`PUT /profile`) sebelum `POST /crawls` |
+| `seniority_score` mencocokkan sinyal sebagai substring dan urutannya generic-dulu | `Internal Audit Staff` kena penalti **magang** (0,20) hanya karena kata "intern" ada di dalam "Internal"; `General Manager` memakai bobot `manager` (0,40) karena entri generic dicocokkan lebih dulu, sehingga jabatan paling senior justru hilang | pencocokan sadar batas kata (`term_hit`, plus bentuk jamak `Data Analysts`/`Assistant Managers`), sinyal diurutkan paling spesifik dulu (`_SENIORITY_BY_LENGTH`), frasa C-level (`chief operating officer`, `ceo`, …) ditambahkan agar tidak jatuh ke "officer", dan kata fungsi (`admin`/`administrasi`/`administrator`) hanya dipakai bila judul tidak menyebut kata level sama sekali — `Manager Administrasi` tetap manager |
+| `detect_work_mode` mengambil mode dari token yang muncul lebih dulu | iklan "3 hari WFO, 2 hari WFH" terbaca **remote** (bukan hybrid); frasa Indonesia "kerja dari rumah" tidak dikenali sama sekali → posting remote tanpa lokasi yang bisa di-resolve ikut **dibuang** dari radius | aturan baru: token hybrid/manifestasi campuran (remote **dan** onsite) → hybrid, plus token Indonesia (`kerja dari rumah`, `bekerja dari rumah`, `dari kantor`) |
+| backend menerima `JWT_SECRET` default yang publik saat `DATABASE_URL` bukan SQLite | secret default ada di repo, jadi siapa pun bisa menempa bearer token untuk user id mana pun pada deployment yang lupa mengekspor `JWT_SECRET` | `Settings` menolak start (`model_validator`) bila secret masih default dan database bukan SQLite; SQLite lokal (alur dev yang didokumentasikan) tetap jalan |
+| response dari cache melaporkan kunci cache sebagai `url` | re-run yang dilayani cache menampilkan "`GET https://portal...`" sebagai endpoint di laporan/`diagnose` | `Response.url` pada cache hit memakai URL request asli, bukan kunci `"METHOD url"` |
+| `503` tidak diperlakukan sebagai throttle | `THROTTLE_STATUS` memuat 503, tetapi cabang kode hanya menangani 429/999, jadi `Retry-After` dari portal yang overload diabaikan dan delay hanya naik 1,5× | cabang memakai `THROTTLE_STATUS`, sehingga 503 menaikkan delay 2× (atau sesuai `Retry-After`) seperti 429 |
 | `url_template` salah field untuk tiga portal | Kalibrr menautkan ke halaman perusahaan (`/c/<slug>/jobs`), Glints dan JobStreet ke `/.../jobs/` kosong → link di dashboard/report tidak membuka lowongan yang dimaksud | Kalibrr `{company.code}/jobs/{id}/{slug}`, Glints `{title_slug}/{id}` (token `title_slug` baru: slug dari judul), JobStreet `/id/job/{id}`; `field_keys` JobStreet juga menambah lokasi/gaji/tanggal/tipe |
 
 Optimisasi kecil: `load_config` dulu membaca `sources.yaml` dua kali (kini sekali),
@@ -587,7 +593,7 @@ Tanpa Postgres, backend tetap jalan dengan SQLite:
 `DATABASE_URL="sqlite+aiosqlite:///./data/platform.db"`.
 
 ### Verifikasi
-- `cd backend && .venv/bin/python -m pytest -q` — 30 test (auth, profil/CV,
+- `cd backend && .venv/bin/python -m pytest -q` — 33 test (auth, profil/CV,
   antrean, isolasi antar-user, worker, opsi crawl, "skor milik profil yang
   menghasilkannya") di SQLite, tanpa jaringan.
 - `cd web && npm run typecheck && npm run build` — lolos.

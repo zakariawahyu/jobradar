@@ -230,7 +230,8 @@ class Session:
         if headers:
             request_headers.update(headers)
 
-        cache_key = method + " " + str(httpx.URL(url, params=params))
+        request_url = str(httpx.URL(url, params=params))
+        cache_key = f"{method} {request_url}"
         # A POST source can carry everything that varies (the query, the page)
         # in its body, leaving the URL identical for every keyword. Folding the
         # body into the key keeps the second keyword from being served the
@@ -245,7 +246,10 @@ class Session:
                 self.stats.from_cache += 1
                 self.log(f"cache hit {cache_key[:90]}")
                 return Response(
-                    url=cache_key,
+                    # The *real* URL, not the cache key: reports print this as
+                    # the endpoint that answered, so a replayed run used to show
+                    # "GET https://…" as if it were a URL.
+                    url=request_url,
                     status=int(cached["status"]),
                     text=cached["body"],
                     headers=cached["headers"],
@@ -278,7 +282,11 @@ class Session:
                 status = response.status_code
                 self.log(f"{status} {method} {str(response.url)[:100]} (try {attempt})")
 
-                if status in (429, 999):
+                # Every status in ``THROTTLE_STATUS`` is a rate limit, not a
+                # transport failure: 503 arrives with ``Retry-After`` from
+                # overloaded portals just like 429, but used to be handled by
+                # the plain-failure branch and ignored that hint.
+                if status in THROTTLE_STATUS:
                     self.stats.throttled += 1
                     retry_after = (
                         _parse_retry_after(response.headers)

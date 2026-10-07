@@ -13,7 +13,7 @@ import httpx
 
 from jobradar.cache import Store
 from jobradar.config import HttpConfig
-from jobradar.http.client import Session
+from jobradar.http.client import BlockedError, Session
 from jobradar.http.limiter import RateLimiter
 
 
@@ -72,6 +72,79 @@ class PostBodyCacheKeyTest(unittest.TestCase):
         self.assertFalse(second.from_cache)
         self.assertTrue(again.from_cache)
         self.assertEqual(again.json()["params"], "query=alpha")
+
+
+def _throttle_handler(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(503, headers={"Retry-After": "30"}, text="overloaded")
+
+
+class CachedResponseUrlTest(unittest.TestCase):
+    """A replayed response must still report the URL it stands for."""
+
+    def test_cache_hit_keeps_the_real_url(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "cache.sqlite3")
+            session = Session(
+                domain="x",
+                http=HttpConfig(base_delay=0.0, max_delay=1.0, jitter=0.0, max_retries=0, cache_ttl=600),
+                store=store,
+                limiter=RateLimiter(),
+            )
+            client = httpx.AsyncClient(transport=httpx.MockTransport(lambda req: httpx.Response(200, text="ok")))
+
+            async def fake_client(_self, _proxy=None):
+                return client
+
+            async def run():
+                with mock.patch.object(Session, "_client", fake_client):
+                    first = await session.get("https://portal.test/jobs", params={"q": "a"})
+                    again = await session.get("https://portal.test/jobs", params={"q": "a"})
+                await client.aclose()
+                return first, again
+
+            try:
+                first, again = asyncio.run(run())
+            finally:
+                store.close()
+
+        self.assertFalse(first.from_cache)
+        self.assertTrue(again.from_cache)
+        # Reports print this as "endpoint"; "GET https://…" is not a URL.
+        self.assertEqual(again.url, "https://portal.test/jobs?q=a")
+        self.assertEqual(again.url, first.url)
+
+
+class ThrottleStatusTest(unittest.TestCase):
+    """503 is a rate limit with a Retry-After hint, not a plain failure."""
+
+    def test_503_honours_retry_after_and_backs_off(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "cache.sqlite3")
+            session = Session(
+                domain="x",
+                http=HttpConfig(base_delay=1.0, max_delay=120.0, jitter=0.0, max_retries=0),
+                store=store,
+                limiter=RateLimiter(),
+            )
+            client = httpx.AsyncClient(transport=httpx.MockTransport(_throttle_handler))
+
+            async def fake_client(_self, _proxy=None):
+                return client
+
+            async def run():
+                with mock.patch.object(Session, "_client", fake_client):
+                    with self.assertRaises(BlockedError):
+                        await session.get("https://portal.test/jobs")
+                await client.aclose()
+
+            try:
+                asyncio.run(run())
+            finally:
+                store.close()
+
+        self.assertEqual(session.stats.throttled, 1)
+        # 30s Retry-After (plus margin) instead of the 1.5x failure step.
+        self.assertGreaterEqual(session.limiter.state("x").current_delay, 30.0)
 
 
 if __name__ == "__main__":  # pragma: no cover

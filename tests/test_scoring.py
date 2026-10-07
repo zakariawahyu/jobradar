@@ -226,6 +226,90 @@ class ComponentTest(unittest.TestCase):
         self.assertLess(intern, 0.3)
         self.assertLess(manager, staff)
 
+    def test_seniority_ignores_words_that_merely_contain_a_signal(self):
+        """"Internal Audit" is not an internship, "Segment" is not a GM."""
+        internal, _ = self.ranker.seniority_score(
+            make_job(title="Internal Audit Staff", years_required=None)
+        )
+        staff, _ = self.ranker.seniority_score(
+            make_job(title="Staff Administrasi", years_required=None)
+        )
+        self.assertEqual(internal, staff)
+        segment, _ = self.ranker.seniority_score(
+            make_job(title="Segment Manager", years_required=None)
+        )
+        manager, _ = self.ranker.seniority_score(
+            make_job(title="Manager Logistik", years_required=None)
+        )
+        self.assertEqual(segment, manager)
+
+    def test_function_words_do_not_outrank_the_level_word(self):
+        """"Manager Administrasi" is a manager, not a staff clerk."""
+        manager_admin, _ = self.ranker.seniority_score(
+            make_job(title="Manager Administrasi", years_required=None)
+        )
+        manager, _ = self.ranker.seniority_score(
+            make_job(title="Manager Logistik", years_required=None)
+        )
+        self.assertEqual(manager_admin, manager)
+        supervisor, _ = self.ranker.seniority_score(
+            make_job(title="Supervisor Administrasi", years_required=None)
+        )
+        self.assertAlmostEqual(supervisor, 0.70)
+        # With no rank word at all the function still identifies a staff role.
+        clerk, _ = self.ranker.seniority_score(
+            make_job(title="Administrator", years_required=None)
+        )
+        self.assertAlmostEqual(clerk, 1.0)
+
+    def test_internship_and_plurals_are_still_recognised(self):
+        """Word boundaries must not lose the noun forms the vocabulary means."""
+        internship, _ = self.ranker.seniority_score(
+            make_job(title="Internship Program", years_required=None)
+        )
+        self.assertLess(internship, 0.3)
+        analysts, _ = self.ranker.seniority_score(
+            make_job(title="Data Analysts", years_required=None)
+        )
+        self.assertAlmostEqual(analysts, 0.85)
+        supervisors, _ = self.ranker.seniority_score(
+            make_job(title="Warehouse Supervisors", years_required=None)
+        )
+        self.assertAlmostEqual(supervisors, 0.70)
+        assistants, _ = self.ranker.seniority_score(
+            make_job(title="Assistant Managers", years_required=None)
+        )
+        self.assertAlmostEqual(assistants, 0.55)
+
+    def test_more_specific_signal_beats_its_generic_part(self):
+        """"General Manager" must use its own weight, not "Manager"'s.
+
+        The vocabulary lists both; scanning it top-to-bottom made the generic
+        "manager" entry win first, so the most senior title scored like a
+        plain manager.
+        """
+        gm, _ = self.ranker.seniority_score(
+            make_job(title="General Manager Operasional", years_required=None)
+        )
+        manager, _ = self.ranker.seniority_score(
+            make_job(title="Manager Logistik", years_required=None)
+        )
+        director, _ = self.ranker.seniority_score(
+            make_job(title="Director Operasional", years_required=None)
+        )
+        self.assertLess(gm, manager)
+        self.assertAlmostEqual(gm, director, delta=0.1)
+
+    def test_c_level_titles_are_not_plain_officers(self):
+        """"Chief Operating Officer" must not ride on the word "officer"."""
+        coo, _ = self.ranker.seniority_score(
+            make_job(title="Chief Operating Officer", years_required=None)
+        )
+        officer, _ = self.ranker.seniority_score(
+            make_job(title="Security Officer", years_required=None)
+        )
+        self.assertLess(coo, officer)
+
     def test_seniority_penalises_way_more_experience(self):
         close, _ = self.ranker.seniority_score(make_job(years_required=4.0))
         far, _ = self.ranker.seniority_score(make_job(years_required=10.0))

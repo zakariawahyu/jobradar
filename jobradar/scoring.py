@@ -16,16 +16,46 @@ from jobradar.models import Job
 from jobradar.textutil import normalize, partial_ratio, token_set_ratio
 
 # Seniority vocabulary. Weight < 1 pushes a role down; > 1 is neutral-or-better.
+# Scanned most-specific-first (see ``_SENIORITY_BY_LENGTH``), so a compound
+# signal such as "general manager" is never shadowed by its generic part.
 _SENIORITY_SIGNALS: tuple[tuple[str, float], ...] = (
-    ("intern", 0.20), ("magang", 0.20), ("trainee", 0.45), ("part time", 0.55),
+    ("intern", 0.20), ("internship", 0.20), ("magang", 0.20), ("trainee", 0.45),
+    ("part time", 0.55),
     ("staff", 1.0), ("officer", 1.0), ("admin", 1.0), ("administrasi", 1.0),
+    ("administrator", 1.0),
+    # "admin"/"administrasi"/"administrator" name a *function*, not a rank: in
+    # "Manager Administrasi" the rank word wins even though the function word is
+    # longer. They are only used when no rank word appears at all.
     ("specialist", 0.95), ("analyst", 0.85), ("associate", 0.85),
     ("executive", 1.05),
     ("supervisor", 0.70), ("spv", 0.70), ("coordinator", 0.90), ("leader", 0.70),
     ("asst manager", 0.55), ("assistant manager", 0.55),
     ("manager", 0.40), ("head of", 0.25), ("kepala", 0.35),
     ("general manager", 0.15), ("director", 0.10), ("gm", 0.20), ("chief", 0.15),
+    # C-level titles: without the full phrase the generic "officer" wins and a
+    # Chief Operating Officer scores like a back-office officer.
+    ("chief executive officer", 0.15), ("chief operating officer", 0.15),
+    ("chief financial officer", 0.15), ("chief technology officer", 0.15),
+    ("ceo", 0.15), ("coo", 0.15), ("cfo", 0.15), ("cto", 0.15),
 )
+
+# Longest token first: "general manager" (0.15) must win over "manager" (0.40),
+# which is a plain substring of it. Matching is word-boundary aware, so
+# "Internal Audit" no longer reads as the "intern" signal either.
+_SENIORITY_BY_LENGTH: tuple[tuple[str, float], ...] = tuple(
+    sorted(_SENIORITY_SIGNALS, key=lambda item: len(item[0]), reverse=True)
+)
+
+# Function-only words: they say what the role does, not what level it sits at.
+_SENIORITY_FUNCTION_ONLY = frozenset({"admin", "administrasi", "administrator"})
+
+
+def _seniority_hit(token: str, title: str, tokens: set[str]) -> bool:
+    """Word-boundary match that also accepts the plural form of the signal."""
+    if term_hit(token, title, tokens):
+        return True
+    head, _, tail = token.rpartition(" ")
+    return term_hit(f"{head} {tail}s" if head else f"{token}s", title, tokens)
 
 
 @dataclass
@@ -197,16 +227,35 @@ class Ranker:
     # ------------------------------------------------------------------
     def seniority_score(self, job: Job) -> tuple[float, str]:
         title = normalize(job.title)
+        tokens = set(title.split())
         score = 0.7  # unknown seniority gets a middling neutral value
         reason = ""
-        for token, weight in _SENIORITY_SIGNALS:
-            if token in title:
-                score = weight
-                if weight < 0.8:
-                    reason = f"level \u201c{token}\u201d di atas/bawah pengalaman {self.profile.years_experience:.0f} tahun"
-                elif weight >= 0.95:
-                    reason = f"level \u201c{token}\u201d sesuai pengalaman"
-                break
+        # Rank words first (longest/most specific wins, so "general manager"
+        # beats "manager"); a function-only word is read only when the title
+        # names no rank at all ("Administrator").
+        match = next(
+            (
+                (token, weight)
+                for token, weight in _SENIORITY_BY_LENGTH
+                if token not in _SENIORITY_FUNCTION_ONLY
+                and _seniority_hit(token, title, tokens)
+            ),
+            None,
+        ) or next(
+            (
+                (token, weight)
+                for token, weight in _SENIORITY_BY_LENGTH
+                if _seniority_hit(token, title, tokens)
+            ),
+            None,
+        )
+        if match is not None:
+            token, weight = match
+            score = weight
+            if weight < 0.8:
+                reason = f"level \u201c{token}\u201d di atas/bawah pengalaman {self.profile.years_experience:.0f} tahun"
+            elif weight >= 0.95:
+                reason = f"level \u201c{token}\u201d sesuai pengalaman"
 
         required = job.years_required
         if required is not None:

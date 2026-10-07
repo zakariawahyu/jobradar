@@ -14,9 +14,14 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# The bundled dev secret. It is a public constant, so a token signed with it can
+# be forged by anyone who knows this file.
+INSECURE_JWT_SECRET = "dev-insecure-change-me"
 
 # The crawler lives in the ``jobradar`` package at the repository root. Adding
 # the root to ``sys.path`` keeps ``uvicorn --app-dir backend`` and pytest both
@@ -35,7 +40,7 @@ class Settings(BaseSettings):
     db_echo: bool = False
 
     # Auth ------------------------------------------------------------
-    jwt_secret: str = "dev-insecure-change-me"
+    jwt_secret: str = INSECURE_JWT_SECRET
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24 * 7  # one week
 
@@ -59,6 +64,25 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")
+
+    @model_validator(mode="after")
+    def _refuse_insecure_secret_on_a_server_database(self) -> "Settings":
+        """Never sign tokens with the public dev key against a real database.
+
+        With the bundled default, anyone can mint a bearer token for any user id
+        (the secret is in the repository). That is acceptable for the local
+        SQLite setup the README documents, but a deployment that points
+        ``DATABASE_URL`` at Postgres and forgot to export ``JWT_SECRET`` would be
+        silently impersonatable — so it fails fast instead.
+        """
+        if self.jwt_secret == INSECURE_JWT_SECRET and not self.is_sqlite:
+            raise ValueError(
+                "JWT_SECRET masih memakai nilai default yang publik. Set "
+                "JWT_SECRET ke string acak minimal 32 karakter "
+                "(python3 -c 'import secrets; print(secrets.token_urlsafe(48))') "
+                "sebelum menjalankan backend dengan DATABASE_URL non-SQLite."
+            )
+        return self
 
 
 @lru_cache

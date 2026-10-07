@@ -131,6 +131,11 @@ cp backend/.env.example backend/.env    # lalu edit
 > **Catatan keamanan:** `JWT_SECRET` default hanya untuk dev. Di produksi pakai
 > string acak panjang. Bisa dibuat dengan:
 > `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`
+>
+> Sejak audit terakhir, backend **menolak start** bila `JWT_SECRET` masih default
+> (`dev-insecure-change-me`) sementara `DATABASE_URL` bukan SQLite — secret itu
+> publik, jadi siapa pun bisa menempa token untuk user id mana pun. Alur SQLite
+> lokal (bagian 3a) tetap berjalan tanpa `JWT_SECRET`.
 
 ---
 
@@ -276,7 +281,7 @@ Tahapan yang dilaporkan ke UI lewat kolom `phase`: `menunggu` →
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 30 test, tanpa jaringan
+.venv/bin/python -m pytest -q     # 33 test, tanpa jaringan
 ```
 
 Test memakai SQLite sekali-pakai dan crawler palsu (fixture di

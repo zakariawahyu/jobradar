@@ -94,6 +94,23 @@ class WorkModeTest(unittest.TestCase):
     def test_wfo_is_onsite(self):
         self.assertEqual(detect_work_mode("WFO 5 hari seminggu"), "onsite")
 
+    def test_mixed_office_and_home_is_hybrid(self):
+        """An ad mentioning both kinds of day is hybrid, not fully remote."""
+        self.assertEqual(
+            detect_work_mode("Sistem kerja hybrid (3 hari WFO, 2 hari WFH)"), "hybrid"
+        )
+        self.assertEqual(detect_work_mode("WFH 2 hari, WFO 3 hari"), "hybrid")
+
+    def test_indonesian_remote_wording(self):
+        """"Kerja dari rumah" is the common Indonesian phrase for remote work.
+
+        Remote roles are the only ones exempt from the radius filter when the
+        location cannot be resolved, so missing this phrase silently drops
+        every work-from-home posting.
+        """
+        self.assertEqual(detect_work_mode("Kerja dari rumah, jam fleksibel"), "remote")
+        self.assertEqual(detect_work_mode("Bekerja dari rumah penuh waktu"), "remote")
+
     def test_unknown(self):
         self.assertEqual(detect_work_mode("jam kerja fleksibel"), "")
 

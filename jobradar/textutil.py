@@ -209,21 +209,50 @@ def _parse_absolute(value: str) -> datetime | None:
     return None
 
 
-_WORK_MODE = (
-    ("remote", ("remote", "work from home", "wfh", "fully remote", "remote work", "kerja jarak jauh")),
-    ("hybrid", ("hybrid", "hibrida", "2 days wfo", "partial remote")),
-    ("onsite", ("on-site", "onsite", "on site", "wfo", "work from office", "di kantor", "tatap muka")),
+_REMOTE_TOKENS = (
+    "remote",
+    "fully remote",
+    "remote work",
+    "work from home",
+    "wfh",
+    "kerja jarak jauh",
+    "kerja dari rumah",
+    "bekerja dari rumah",
+    "dari rumah",
+)
+_HYBRID_TOKENS = ("hybrid", "hibrida", "2 days wfo", "partial remote")
+_ONSITE_TOKENS = (
+    "on-site",
+    "onsite",
+    "on site",
+    "wfo",
+    "work from office",
+    "di kantor",
+    "dari kantor",
+    "tatap muka",
 )
 
 
 def detect_work_mode(text: str | None) -> str:
+    """Classify how the role is worked: ``remote``, ``hybrid`` or ``onsite``.
+
+    An ad that mentions both home and office days (or says "hybrid" outright) is
+    hybrid, not fully remote: taking whichever token happens to come first in the
+    vocabulary made a "3 hari WFO, 2 hari WFH" posting look fully remote. Remote
+    matters beyond the label — it is the only mode exempt from the radius filter
+    when a posting's location cannot be resolved.
+    """
     if not text:
         return ""
     lowered = text.lower()
-    for mode, tokens in _WORK_MODE:
-        for token in tokens:
-            if token in lowered:
-                return mode
+    remote = any(token in lowered for token in _REMOTE_TOKENS)
+    onsite = any(token in lowered for token in _ONSITE_TOKENS)
+    if any(token in lowered for token in _HYBRID_TOKENS) or (remote and onsite):
+        return "hybrid"
+    if remote:
+        return "remote"
+    if onsite:
+        return "onsite"
     return ""
 
 
