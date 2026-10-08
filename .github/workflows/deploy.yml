@@ -1,0 +1,115 @@
+name: Deploy (blue-green)
+
+# Deploy manual. Buka tab Actions → "Deploy (blue-green)" → Run workflow.
+# Flag `rollback` mengembalikan trafik ke warna/tag sebelumnya.
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Tag image GHCR (kosong = commit SHA dari ref ini)"
+        required: false
+        default: ""
+      skip_build:
+        description: "Lewati build; deploy tag yang sudah ada di GHCR"
+        type: boolean
+        default: false
+      rollback:
+        description: "Rollback ke warna/tag sebelumnya (abaikan image_tag)"
+        type: boolean
+        default: false
+
+# Satu deploy berjalan pada satu waktu; yang berikutnya menunggu, tidak dibatalkan.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write   # push image ke GHCR
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build:
+    name: Build & push images
+    if: ${{ inputs.skip_build == false && inputs.rollback == false }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: resolve
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
+        run: echo "tag=${INPUT_TAG:-${{ github.sha }}}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push API
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: |
+            ${{ env.REGISTRY }}/${{ github.repository }}-api:${{ steps.resolve.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ github.repository }}-api:latest
+
+      - name: Build & push Web
+        uses: docker/build-push-action@v6
+        with:
+          context: web
+          file: web/Dockerfile
+          push: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: |
+            ${{ env.REGISTRY }}/${{ github.repository }}-web:${{ steps.resolve.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ github.repository }}-web:latest
+
+  deploy:
+    name: Deploy to VPS (blue-green)
+    needs: build
+    if: ${{ always() && (inputs.skip_build || inputs.rollback || needs.build.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - id: resolve
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
+        run: echo "tag=${INPUT_TAG:-${{ github.sha }}}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        env:
+          IMAGE_TAG: ${{ steps.resolve.outputs.tag }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          ROLLBACK: ${{ inputs.rollback }}
+          GHCR_USER: ${{ secrets.GHCR_USER }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script_stop: true
+          envs: IMAGE_TAG,DEPLOY_PATH,ROLLBACK,GHCR_USER,GHCR_TOKEN
+          script: |
+            set -euo pipefail
+            cd "${DEPLOY_PATH:?set repository variable DEPLOY_PATH}"
+            git fetch --all --prune
+            git checkout --force "${{ github.sha }}"
+            cd deploy
+            if [ "${ROLLBACK}" = "true" ]; then
+              ./scripts/rollback.sh
+            else
+              ./scripts/deploy.sh --tag "${IMAGE_TAG}"
+            fi

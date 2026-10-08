@@ -1,0 +1,143 @@
+# JobRadar — blue-green production stack (di VPS yang sama).
+#
+# Berbeda dari `../docker-compose.prod.yml` (satu stack sederhana), file ini
+# menjalankan DUA warna aplikasi sekaligus:
+#
+#   db      — Postgres, selalu hidup, di LUAR siklus blue-green (data bersama)
+#   caddy   — reverse proxy + TLS otomatis; mengarah ke warna yang aktif
+#   api-blue / web-blue      api-green / web-green
+#
+# Hanya SATU warna yang menerima trafik (dipilih Caddy) dan hanya warna aktif
+# yang dijalankan (warna lama dihentikan setelah switch). Skrip
+# `scripts/deploy.sh` mengurus build/pull, health-check, switch, dan state.
+#
+# Image TIDAK di-build di sini — CI mem-push ke GHCR, VPS menariknya:
+#   IMAGE_BLUE / IMAGE_GREEN diisi oleh skrip deploy (tag = commit SHA).
+#
+# Pemakaian (dari folder deploy/):
+#   cp env.example .env      # isi secret & domain SEKALI
+#   ./scripts/deploy.sh --tag <git-sha>
+#
+# Port yang dipublikasikan hanya 80/443 (Caddy); api & web tetap internal.
+
+name: jobradar
+
+services:
+  # ---------------------------------------------------------------- database
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-jobradar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD di deploy/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-jobradar}
+    volumes:
+      - jobradar_pgdata:/var/lib/postgresql/data
+    # Hanya untuk inspeksi (DBeaver/pgAdmin); sengaja bind ke loopback.
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jobradar} -d ${POSTGRES_DB:-jobradar}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # ------------------------------------------------------------------ proxy
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      WEB_DOMAIN: ${WEB_DOMAIN:?set WEB_DOMAIN di deploy/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      # Caddyfile di-generate dari Caddyfile.template lalu di-`caddy reload`.
+      - ./caddy:/etc/caddy
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # ------------------------------------------------------------------- blue
+  api-blue:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_PREFIX:-owner/repo}-api:${IMAGE_BLUE:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-jobradar}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-jobradar}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET di deploy/.env}
+      DATA_DIR: /app/data
+      CONFIG_DIR: /app/config
+      WORKER_ENABLED: "true"
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      JOBRADAR_RAPIDAPI_KEY: ${JOBRADAR_RAPIDAPI_KEY:-}
+    volumes:
+      - jobradar_data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import json,urllib.request,sys; sys.exit(0 if json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/health')).get('ok') else 1)\""]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  web-blue:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_PREFIX:-owner/repo}-web:${IMAGE_BLUE:-latest}
+    restart: unless-stopped
+    depends_on:
+      - api-blue
+    environment:
+      BACKEND_URL: http://api-blue:8000
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  # ------------------------------------------------------------------ green
+  api-green:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_PREFIX:-owner/repo}-api:${IMAGE_GREEN:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-jobradar}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-jobradar}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET di deploy/.env}
+      DATA_DIR: /app/data
+      CONFIG_DIR: /app/config
+      WORKER_ENABLED: "true"
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      JOBRADAR_RAPIDAPI_KEY: ${JOBRADAR_RAPIDAPI_KEY:-}
+    volumes:
+      - jobradar_data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import json,urllib.request,sys; sys.exit(0 if json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/health')).get('ok') else 1)\""]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  web-green:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_PREFIX:-owner/repo}-web:${IMAGE_GREEN:-latest}
+    restart: unless-stopped
+    depends_on:
+      - api-green
+    environment:
+      BACKEND_URL: http://api-green:8000
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+volumes:
+  jobradar_pgdata:
+  jobradar_data:
+  caddy_data:
+  caddy_config:

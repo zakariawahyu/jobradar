@@ -19,3 +19,9 @@ data/jobradar_platform.db
 
 # OS / editors
 .DS_Store
+
+# Deploy (server-side): env rahasia, state blue-green, dan Caddyfile yang
+# digenerate dari template saat deploy.
+deploy/.env
+deploy/state/
+deploy/caddy/Caddyfile

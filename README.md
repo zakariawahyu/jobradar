@@ -613,8 +613,11 @@ Artefak produksi sudah tersedia di repo:
 |---|---|
 | `backend/Dockerfile` | image FastAPI + crawler (context = root repo) |
 | `web/Dockerfile` | image Next.js multi-stage, `output: standalone` |
-| `docker-compose.prod.yml` | stack **Postgres + API + web** |
+| `docker-compose.prod.yml` | stack **Postgres + API + web** (sederhana, satu stack) |
 | `.env.docker.example` | template environment untuk compose (`cp` ke `.env`) |
+| `deploy/` | stack **blue-green** (Caddy + 2 warna) untuk deploy **tanpa downtime** |
+| `.github/workflows/ci.yml` | CI: tes backend + crawler + build web |
+| `.github/workflows/deploy.yml` | CD: build image ke GHCR + deploy blue-green (manual) |
 
 Jalur tercepat dari root repo:
 
@@ -634,6 +637,7 @@ checklist produksi, dan troubleshooting) ada di:
 
 - **Backend** — [`backend/README.md`](backend/README.md)
 - **Web** — [`web/README.md`](web/README.md)
+- **CI/CD + blue-green (VPS, zero downtime)** — [`deploy/README.md`](deploy/README.md)
 
 ## 11. Lisensi & tanggung jawab
 

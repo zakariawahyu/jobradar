@@ -1,0 +1,14 @@
+# JobRadar — konfigurasi Caddy untuk stack blue-green.
+#
+# File ini DIGENERATE dari Caddyfile.template oleh scripts/deploy.sh (upstream
+# di-set ke warna aktif). Jangan edit langsung di server — akan tertimpa.
+#
+# Untuk mengaktifkan email ACME (opsional), tambahkan blok global di awal:
+#   {
+#       email admin@example.com
+#   }
+
+{$WEB_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy __UPSTREAM__:3000
+}
