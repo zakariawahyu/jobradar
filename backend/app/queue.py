@@ -18,6 +18,7 @@ from app.config import Settings, get_settings
 from app.db import SessionLocal
 from app.models import CrawlJob, User, utcnow
 from app.services.crawler import execute_crawl, persist_postings, write_reports
+from app.services.profile_identity import profile_hash
 from app.services.workspaces import user_config
 
 log = logging.getLogger("jobradar.queue")
@@ -121,6 +122,10 @@ class CrawlWorker:
             options = dict(job.options or {})
             user_id = user.id
             profile = dict(user.profile or {})
+        # Fingerprint the profile we are about to rank against. Stamping it on
+        # every row (and on the crawl) keeps results attributable to a specific
+        # candidate even if the profile changes while this crawl is running.
+        fingerprint = profile_hash(profile)
 
         try:
             await self._set_phase(job_id, "menyiapkan workspace")
@@ -136,6 +141,7 @@ class CrawlWorker:
                     job_id,
                     result.all_jobs or result.jobs,
                     {job.job_id for job in result.jobs},
+                    profile_hash=fingerprint,
                 )
                 await db.execute(
                     update(CrawlJob)
@@ -147,6 +153,7 @@ class CrawlWorker:
                         notes=list(result.notes) + _source_notes(result),
                         seconds=float(result.seconds),
                         finished_at=utcnow(),
+                        profile_hash=fingerprint,
                     )
                 )
                 await db.commit()

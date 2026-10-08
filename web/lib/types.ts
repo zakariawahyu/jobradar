@@ -83,6 +83,10 @@ export type JobsResponse = {
     weights: Record<string, number>;
     notes: string[];
     crawl_id?: string | null;
+    /** Fingerprint of the profile the returned rows belong to. */
+    profile_hash?: string;
+    /** Rows stored for an earlier profile, hidden from this list. */
+    stale_jobs?: number;
   };
   jobs: Job[];
 };

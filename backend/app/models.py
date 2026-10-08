@@ -66,6 +66,9 @@ class CrawlJob(Base):
     # queued | running | done | error | cancelled
     status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
     phase: Mapped[str] = mapped_column(String(80), default="")
+    # Fingerprint of the profile this crawl ran against, so results stay
+    # attributable to a candidate instead of blending across profiles.
+    profile_hash: Mapped[str] = mapped_column(String(64), default="")
     options: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     result_count: Mapped[int] = mapped_column(Integer, default=0)
     notes: Mapped[list[str]] = mapped_column(JSON, default=list)
@@ -88,6 +91,10 @@ class JobPosting(Base):
     )
     crawl_id: Mapped[str] = mapped_column(String(32), index=True)
     job_id: Mapped[str] = mapped_column(String(40), index=True)
+    # Fingerprint of the profile this row was scored against. ``/api/jobs``
+    # only ever returns rows matching the user's *current* profile, so a row
+    # from an earlier candidate can never leak into the list.
+    profile_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
 
     # Free-text fields come straight from job boards and are occasionally very
     # long (a title with the whole ad paragraph, a company with its legal name),

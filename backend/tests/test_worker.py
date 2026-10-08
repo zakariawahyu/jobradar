@@ -93,6 +93,69 @@ async def test_saving_the_same_profile_keeps_the_results(
     assert body["meta"]["total_jobs"] == 1
 
 
+async def _stored_hash(auth_client: AsyncClient, crawl_id: str) -> tuple[str, set[str]]:
+    """Read the profile_hash stamped on a crawl and its postings."""
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.models import CrawlJob, JobPosting
+
+    async with SessionLocal() as db:
+        crawl = await db.get(CrawlJob, crawl_id)
+        rows = (
+            (await db.execute(select(JobPosting).where(JobPosting.crawl_id == crawl_id)))
+            .scalars()
+            .all()
+        )
+    return str(crawl.profile_hash), {row.profile_hash for row in rows}
+
+
+async def test_crawl_stamps_the_profile_fingerprint(auth_client: AsyncClient, monkeypatch):
+    """Every stored result carries the fingerprint of the profile that scored it."""
+    await auth_client.put("/api/profile", json={"profile": PROFILE})
+    crawl_id = await _crawl_with(auth_client, monkeypatch, _one_job_result("Staff Export Import"))
+
+    crawl_hash, row_hashes = await _stored_hash(auth_client, crawl_id)
+    assert crawl_hash, "crawl_jobs.profile_hash must be set"
+    assert row_hashes == {crawl_hash}, row_hashes
+
+
+async def test_jobs_hide_rows_from_a_previous_profile(auth_client: AsyncClient, monkeypatch):
+    """Rows scored against another profile are hidden, and counted, not shown.
+
+    This covers the cases ``clear_postings`` cannot: legacy rows written before
+    the rule existed, and rows written by a crawl that was still running when
+    the profile changed.
+    """
+    from app.db import SessionLocal
+    from app.models import JobPosting
+
+    await auth_client.put("/api/profile", json={"profile": PROFILE})
+    await _crawl_with(auth_client, monkeypatch, _one_job_result("Staff Export Import"))
+    user_id = (await auth_client.get("/api/auth/me")).json()["user"]["id"]
+
+    # A leftover row from an earlier candidate, with a non-matching hash.
+    async with SessionLocal() as db:
+        db.add(
+            JobPosting(
+                id=f"{user_id}:legacy-1",
+                user_id=user_id,
+                crawl_id="legacy",
+                job_id="legacy-1",
+                profile_hash="deadbeef",
+                title=".NET Developer",
+                score=99.0,
+                passed_filter=True,
+            )
+        )
+        await db.commit()
+
+    body = (await auth_client.get("/api/jobs")).json()
+    assert [job["title"] for job in body["jobs"]] == ["Staff Export Import"]
+    assert body["meta"]["total_jobs"] == 1
+    assert body["meta"]["stale_jobs"] == 1
+
+
 async def test_worker_persists_results_and_finishes(auth_client: AsyncClient, monkeypatch):
     await auth_client.put("/api/profile", json={"profile": PROFILE})
     created = await auth_client.post("/api/crawls", json={"max_keywords": 1})

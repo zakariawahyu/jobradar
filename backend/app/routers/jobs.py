@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.deps import get_current_user
 from app.models import CrawlJob, JobPosting, User
 from app.schemas import JobsMeta, JobsResponse
+from app.services.profile_identity import profile_hash
 
 router = APIRouter(tags=["jobs"])
 
@@ -21,17 +22,35 @@ async def list_jobs(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> JobsResponse:
+    profile = dict(user.profile or {})
+    # Only rows scored against the *current* profile are shown. Rows written for
+    # an earlier candidate (including legacy rows from before this rule, and
+    # rows from a crawl that raced a profile change) can never leak into the
+    # list; they are surfaced as a count so the UI can explain why.
+    current = profile_hash(profile)
     rows = (
         (
             await db.execute(
                 select(JobPosting)
-                .where(JobPosting.user_id == user.id, JobPosting.score >= min_score)
+                .where(
+                    JobPosting.user_id == user.id,
+                    JobPosting.profile_hash == current,
+                    JobPosting.score >= min_score,
+                )
                 .order_by(JobPosting.score.desc())
                 .limit(limit)
             )
         )
         .scalars()
         .all()
+    )
+    stale_jobs = await db.scalar(
+        select(func.count())
+        .select_from(JobPosting)
+        .where(
+            JobPosting.user_id == user.id,
+            JobPosting.profile_hash != current,
+        )
     )
     latest = await db.scalar(
         select(CrawlJob)
@@ -40,7 +59,6 @@ async def list_jobs(
         .limit(1)
     )
 
-    profile = dict(user.profile or {})
     center = dict(profile.get("center") or {})
     weights: dict[str, float] = {}
     try:
@@ -68,6 +86,8 @@ async def list_jobs(
             weights=weights,
             notes=list(latest.notes or []) if latest else [],
             crawl_id=latest.id if latest else None,
+            profile_hash=current,
+            stale_jobs=int(stale_jobs or 0),
         ),
         jobs=jobs,
     )

@@ -140,6 +140,10 @@ class JobsMeta(BaseModel):
     weights: dict[str, float] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
     crawl_id: str | None = None
+    # Fingerprint of the profile the returned rows belong to.
+    profile_hash: str = ""
+    # Rows stored for a different (earlier) profile, hidden from this list.
+    stale_jobs: int = 0
 
 
 class JobsResponse(BaseModel):

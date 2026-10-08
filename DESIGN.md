@@ -96,18 +96,33 @@ hosting the existing `LoginForm` (email + password, `role="alert"` errors, autof
 Five gated steps (`panel`s). `.stepper` uses real buttons (`aria-current`, disabled when
 locked); becomes an even 2-column grid ≤720px.
 
-### Dashboard results — job cards
-Listings are `.jobcard`s, not table rows:
-- `.jobscore` — a conic-gradient **score ring** (58px desktop / 50px mobile) coloured by
-  `s-good/s-mid/s-bad` (≥70 / 50–69 / <50).
-- Title (link), company, then a `.jobcard-meta` row of `.chip`s: location, distance
-  (`near`), freshness (`fresh`), employment type, salary (`salary`), sources (`src`).
-- `.jobcard-reasons` — up to three ✓ reasons.
-- `.jobcard-foot` — "Lihat rincian skor" (a real button, `aria-expanded`/`aria-controls`)
-  and "Buka lowongan ↗".
-- Expanded: `JobDetail` (description, reasons, six-component breakdown, KV details).
-- **Raw / filtered-out** postings render as the same cards in a separate section, with a
-  chip naming why each was dropped.
+### Dashboard results — summary, toolbar, fit bands, job cards
+- `.resultbar` — a humbler summary line, not a row of tiles: lead stat (`.barstat-lead`)
+  "Lolos filter" in accent, then "Skor rata-rata", "Terdekat" and "Mentah", each a
+  `.bark` label over a serif `.barv` value.
+- `.toolbar` — search, portal, sort and the action cluster on one grid row; "Filter
+  lanjutan" (`aria-expanded`/`aria-controls`) opens `.advpanel` with the min-score and
+  max-distance `range` sliders, reset, and CSV export. A `.toolbar-hint` states how many
+  rows are shown once any filter narrows the list.
+- `.fitlist` — results are grouped into fit bands (`.fitgroup` → `.fithead` with a
+  coloured `.fitdot`, `.fittitle`, `.fitcount` and a `.fithint` naming the score range):
+  **Bagus** ≥70, **Sedang** 50–69, **Kurang** <50. Bands come from the score, never from
+  the sort order, so a heading can't lie about its contents.
+- Listings are `.jobcard`s (`.joblist` grid), not table rows:
+  - `.jobcard-head` is a 3-column grid: `.jobscore` — a conic-gradient **score ring**
+    (58px desktop / 50px mobile) coloured by `s-good/s-mid/s-bad` (≥70 / 50–69 / <50);
+    the title/company/`.jobcard-reasons` column; and `.jobfacts`, which pulls **Jarak**
+    and **Diposting** forward beside the score (distance tints `near` within 5 km)
+    because they change the decision.
+  - `.jobcard-tags` — the quieter metadata as `.chip`s: area, employment type, salary
+    (`salary`), sources (`src`); on raw cards a `.chip.drop` names why it was dropped.
+  - `.jobcard-reasons` — up to three ✓ reasons.
+  - `.jobcard-foot` — "Lihat rincian skor" (a real button, `aria-expanded`/`aria-controls`)
+    and "Buka lowongan ↗".
+  - Expanded: `JobDetail` (description, reasons, six-component breakdown, KV details).
+- **Raw / filtered-out** postings live in a collapsed `.rawblock` `<details>` (`.rawcount`
+  badge, rotating `.rawchev`) rendering the same cards with a `drop` chip — transparency
+  without letting the noise dominate the ranked list.
 
 ## 7. Components & patterns
 
@@ -132,15 +147,15 @@ than over-claiming.
 Focus rings, `htmlFor`/`id` labels, `aria-expanded`/`aria-controls` on expanders,
 `role="tablist"/"tab"` + `aria-current` on the stepper, `aria-live` on crawl status,
 card listings (no table-scroll trap), `prefers-reduced-motion` honoured. ✅ shipped.
-Remaining: verify all status inks on soft tints at 4.5:1; keep touch targets ≥40px (score
-rings and buttons already are; the card's expand button is a full 37px+ button).
+Verified in a headless browser at 1440 / 900 / 390 px: no horizontal overflow, every
+status ink on its soft tint ≥4.5:1, and every interactive control ≥40px. ✅ shipped.
 
 ## 10. Known gaps / next
 
 1. Salary only shows when the portal provides it — a "no salary posted" treatment could
    help set expectations (pay transparency is a documented trust lever).
-2. The dashboard wizard is functional but plain next to the landing; a matching editorial
-   pass would unify the product.
+2. The results view now shares the landing's editorial pass; the wizard (steps, fields,
+   preflight) is still plainer and would benefit from the same treatment.
 3. No dark mode (intentional — the brand is paper).
 4. Social sign-in / guest mode deliberately out of scope.
 

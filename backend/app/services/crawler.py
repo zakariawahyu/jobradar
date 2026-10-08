@@ -67,11 +67,14 @@ async def persist_postings(
     crawl_id: str,
     jobs: list[Job],
     kept_ids: set[str] | None = None,
+    profile_hash: str = "",
 ) -> int:
     """Upsert every scored posting, keyed so re-crawls refresh instead of double.
 
     ``kept_ids`` marks the postings that passed the radius/score filter; the
     rest are stored as raw results for the separate "di luar filter" section.
+    ``profile_hash`` records which profile the score belongs to, so the results
+    endpoint can drop rows from any other candidate.
     """
     if not jobs:
         return 0
@@ -96,6 +99,7 @@ async def persist_postings(
                 first_seen=now,
             )
         row.crawl_id = crawl_id
+        row.profile_hash = profile_hash
         row.source = job.source
         row.source_id = job.source_id
         row.title = job.title

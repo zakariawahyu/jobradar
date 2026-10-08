@@ -53,6 +53,15 @@ _WIDEN_TO_TEXT: dict[str, tuple[str, ...]] = {
 }
 
 
+# Columns added to long-lived databases that predate them: (table, column,
+# DDL). ``create_all`` never alters existing tables, so these run explicitly.
+_ADD_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("job_postings", "passed_filter", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("job_postings", "profile_hash", "VARCHAR(64) NOT NULL DEFAULT ''"),
+    ("crawl_jobs", "profile_hash", "VARCHAR(64) NOT NULL DEFAULT ''"),
+)
+
+
 def _add_missing_columns(conn) -> None:
     """Additive, best-effort migrations for databases created before a column.
 
@@ -61,16 +70,13 @@ def _add_missing_columns(conn) -> None:
     the first query that selects them.
     """
     inspector = inspect(conn)
-    if "job_postings" not in set(inspector.get_table_names()):
-        return
-    columns = {col["name"] for col in inspector.get_columns("job_postings")}
-    if "passed_filter" not in columns:
-        conn.execute(
-            text(
-                "ALTER TABLE job_postings "
-                "ADD COLUMN passed_filter BOOLEAN NOT NULL DEFAULT TRUE"
-            )
-        )
+    tables = set(inspector.get_table_names())
+    for table, column, ddl in _ADD_COLUMNS:
+        if table not in tables:
+            continue
+        existing = {col["name"] for col in inspector.get_columns(table)}
+        if column not in existing:
+            conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {column} {ddl}'))
     _widen_text_columns(conn)
 
 

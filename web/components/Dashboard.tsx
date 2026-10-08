@@ -575,7 +575,15 @@ export default function Dashboard() {
           ) : null}
         </main>
       ) : (
-        <Results jobs={jobs} onReload={loadJobs} />
+        <Results
+          jobs={jobs}
+          onReload={loadJobs}
+          onRunCrawl={() => {
+            unlock(5);
+            setTab("wizard");
+            setStep(5);
+          }}
+        />
       )}
     </>
   );
@@ -1100,31 +1108,185 @@ function fmtPosted(j: Job) {
 function ResultsSkeleton() {
   return (
     <main className="wrap" aria-busy="true" aria-label="Memuat hasil">
-      <div className="cards">
+      <div className="resultbar">
         {[0, 1, 2, 3].map((i) => (
-          <div className="card" key={i}>
-            <div className="skeleton" style={{ height: 11, width: "55%" }} />
-            <div className="skeleton" style={{ height: 22, width: "40%", marginTop: 8 }} />
+          <div className="barstat" key={i}>
+            <div className="skeleton" style={{ height: 11, width: 74 }} />
+            <div className="skeleton" style={{ height: 21, width: 58 }} />
           </div>
         ))}
       </div>
-      <div className="skeleton" style={{ height: 62, borderRadius: 10, marginBottom: 18 }} />
-      <div style={{ display: "grid", gap: 10 }}>
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <div className="skeleton" key={i} style={{ height: 44, borderRadius: 8 }} />
+      <div className="toolbar">
+        {[0, 1, 2, 3].map((i) => (
+          <div className="skeleton" key={i} style={{ height: 42, borderRadius: 11 }} />
         ))}
       </div>
+      {[0, 1].map((group) => (
+        <div className="fitgroup" key={group}>
+          <div className="skeleton" style={{ height: 18, width: 190, borderRadius: 6, marginBottom: 16 }} />
+          <div className="joblist">
+            {[0, 1, 2].map((i) => (
+              <div className="skeleton" key={i} style={{ height: 116, borderRadius: 18 }} />
+            ))}
+          </div>
+        </div>
+      ))}
     </main>
   );
 }
 
-function Results({ jobs, onReload }: { jobs: JobsResponse | null; onReload: () => void }) {
+/**
+ * Fit bands: the reading order of a ranked list is "where do I stop scrolling".
+ * Each band carries its own score range so sorting by distance or title can
+ * never make a band's heading lie about what it contains.
+ */
+const BANDS: { id: string; label: string; hint: string; min: number; max: number }[] = [
+  { id: "good", label: "Bagus", hint: "layak dilamar lebih dulu", min: 70, max: 101 },
+  { id: "mid", label: "Sedang", hint: "periksa deskripsi & syaratnya", min: 50, max: 70 },
+  { id: "bad", label: "Kurang", hint: "kemungkinan tidak cocok", min: -1, max: 50 },
+];
+
+/** Stable identity for a posting: unique per portal + posting id. */
+function jobKey(j: Job) {
+  return `${j.source}-${j.source_id || j.url || j.title}`;
+}
+
+function scoreLevel(v: number) {
+  return v >= 70 ? "bagus" : v >= 50 ? "sedang" : "kurang";
+}
+
+const IconFilter = () => (
+  <Icon>
+    <path d="M4 6h16l-6 7v6l-4-2v-4z" />
+  </Icon>
+);
+const IconCaret = () => (
+  <Icon>
+    <path d="m6 9 6 6 6-6" />
+  </Icon>
+);
+
+type JobCardProps = {
+  job: Job;
+  weights: Record<string, number>;
+  radius: number;
+  open: boolean;
+  onToggle: () => void;
+  /** Raw posting that failed the radius/score filter, shown in its own block. */
+  raw?: boolean;
+};
+
+/**
+ * One posting in two tiers: who/what (score, title, reasons, distance, age)
+ * leads; the quieter facts (area, type, salary, portal) follow, so a scan reads
+ * the decision first and the metadata only when wanted.
+ */
+function JobCard({ job, weights, radius, open, onToggle, raw = false }: JobCardProps) {
+  const pct = Math.min(100, Math.max(0, job.score));
+  const cls = raw ? "s-raw" : scoreClass(job.score);
+  const distance = job.distance_km;
+  const near = !raw && distance !== null && distance !== undefined && distance <= 5;
+  const detailId = `detail-${raw ? "raw-" : ""}${jobKey(job)}`;
+  return (
+    <article className={`jobcard${raw ? " raw" : ""}`}>
+      <div className="jobcard-head">
+        <div
+          className={`jobscore ${cls}`}
+          style={{ "--p": pct } as CSSProperties}
+          role="img"
+          aria-label={`Skor ${job.score.toFixed(0)} dari 100 — ${scoreLevel(job.score)}${raw ? " (di luar filter)" : ""}`}
+        >
+          <span aria-hidden="true">{job.score.toFixed(0)}</span>
+        </div>
+        <div className="jobcard-main">
+          <h3 className="jobcard-title">
+            {job.url ? (
+              <a href={job.url} target="_blank" rel="noopener noreferrer">
+                {job.title}
+              </a>
+            ) : (
+              job.title
+            )}
+          </h3>
+          <div className="jobcard-company">{job.company || "perusahaan tidak diketahui"}</div>
+          {(job.reasons ?? []).length ? (
+            <ul className="jobcard-reasons">
+              {(job.reasons ?? []).slice(0, 3).map((r, idx) => (
+                <li key={idx}>{r}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+        <dl className="jobfacts">
+          <div className="fact">
+            <dt className="factk">Jarak</dt>
+            <dd className={`factv${near ? " near" : ""}`}>
+              {distance === null || distance === undefined ? "tidak diketahui" : fmtDist(distance)}
+            </dd>
+          </div>
+          <div className="fact">
+            <dt className="factk">Diposting</dt>
+            <dd className="factv">{fmtPosted(job)}</dd>
+          </div>
+        </dl>
+      </div>
+      <div className="jobcard-tags">
+        {job.area || job.location_raw ? <span className="chip">{job.area || job.location_raw}</span> : null}
+        {job.employment_type ? <span className="chip">{job.employment_type}</span> : null}
+        {job.salary_raw ? <span className="chip salary">{job.salary_raw}</span> : null}
+        {[job.source, ...(job.also_on ?? [])].filter(Boolean).map((s) => (
+          <span className="chip src" key={s}>
+            {s}
+          </span>
+        ))}
+        {raw ? <span className="chip drop">{dropReason(job, radius)}</span> : null}
+      </div>
+      <div className="jobcard-foot">
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-expanded={open}
+          aria-controls={detailId}
+          onClick={onToggle}
+        >
+          {open ? "Tutup rincian" : "Lihat rincian skor"}
+        </button>
+        {job.url ? (
+          <a className="btn btn-sm" href={job.url} target="_blank" rel="noopener noreferrer">
+            Buka lowongan ↗
+          </a>
+        ) : (
+          <span className="pill" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderColor: "var(--bad-line)" }}>
+            link tidak tersedia
+          </span>
+        )}
+      </div>
+      {open ? (
+        <div className="jobcard-detail" id={detailId}>
+          <JobDetail job={job} weights={weights} />
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+export function Results({
+  jobs,
+  onReload,
+  onRunCrawl,
+}: {
+  jobs: JobsResponse | null;
+  onReload: () => void;
+  /** Jump back to the wizard so a stale list can be refreshed by a new crawl. */
+  onRunCrawl?: () => void;
+}) {
   const [q, setQ] = useState("");
   const [source, setSource] = useState("");
   const [minScore, setMinScore] = useState(0);
   const [maxDist, setMaxDist] = useState(60);
   const [sort, setSort] = useState("score");
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [advOpen, setAdvOpen] = useState(false);
 
   const rows = jobs?.jobs ?? [];
   const passedRows = rows.filter((j) => j.passed_filter !== false);
@@ -1184,52 +1346,72 @@ function Results({ jobs, onReload }: { jobs: JobsResponse | null; onReload: () =
     URL.revokeObjectURL(a.href);
   }
 
+  function resetFilters() {
+    setQ("");
+    setSource("");
+    setMinScore(0);
+    setMaxDist(60);
+  }
+
   if (!jobs) return <ResultsSkeleton />;
 
   const avg = visible.length ? visible.reduce((a, r) => a + r.score, 0) / visible.length : 0;
   const dists = visible.map((r) => r.distance_km).filter((v): v is number => v !== null && v !== undefined);
+  const nearest = dists.length ? Math.min(...dists) : null;
+  // The list is grouped by fit so the reader knows where to stop scrolling; the
+  // band is derived from the score, never from the current sort order.
+  const bands = BANDS.map((band) => ({
+    ...band,
+    items: visible.filter((j) => j.score >= band.min && j.score < band.max),
+  })).filter((band) => band.items.length);
+  const advancedActive = (minScore > 0 ? 1 : 0) + (maxDist < 60 ? 1 : 0);
+  const narrowing = q !== "" || source !== "" || advancedActive > 0;
+  // Rows stored for an earlier profile are hidden server-side; we only count
+  // them here so the empty/stale state can explain itself instead of looking
+  // like a clean account with no results.
+  const stale = jobs.meta.stale_jobs ?? 0;
 
   return (
     <main className="wrap">
-      <div className="cards">
-        <div className="card">
-          <div className="k">Lowongan</div>
-          <div className="v">
+      <section className="resultbar" aria-label="Ringkasan hasil">
+        <div className="barstat barstat-lead">
+          <span className="bark">Lolos filter</span>
+          <span className="barv">
             {visible.length}
-            <small> / {passedRows.length}</small>
-          </div>
+            {narrowing ? <small> dari {passedRows.length}</small> : null}
+          </span>
         </div>
-        <div className="card">
-          <div className="k">Skor rata-rata</div>
-          <div className="v">{avg.toFixed(1)}</div>
+        <div className="barstat">
+          <span className="bark">Skor rata-rata</span>
+          <span className="barv">{visible.length ? avg.toFixed(1) : "—"}</span>
         </div>
-        <div className="card">
-          <div className="k">Terdekat</div>
-          <div className="v">{dists.length ? `${Math.min(...dists).toFixed(1)} km` : "—"}</div>
-        </div>
-        <div className="card">
-          <div className="k">Profil</div>
-          <div className="v" style={{ fontSize: 14 }}>
-            {jobs.meta.profile || "—"}
-          </div>
+        <div className="barstat">
+          <span className="bark">Terdekat</span>
+          <span className="barv">{nearest === null ? "—" : `${nearest.toFixed(1)} km`}</span>
         </div>
         {droppedRows.length ? (
-          <div className="card">
-            <div className="k">Mentah (luar filter)</div>
-            <div className="v">
+          <div className="barstat">
+            <span className="bark">Mentah</span>
+            <span className="barv">
               {droppedRows.length}
-              <small> / {rows.length}</small>
-            </div>
+              <small> di luar filter</small>
+            </span>
           </div>
         ) : null}
-      </div>
+      </section>
 
-      <div className="controls">
-        <div>
+      <div className="toolbar">
+        <div className="tb-search">
           <label htmlFor="f-q">Cari</label>
-          <input id="f-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="judul / perusahaan / area" />
+          <input
+            id="f-q"
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="judul, perusahaan, atau area"
+          />
         </div>
-        <div>
+        <div className="tb-field">
           <label htmlFor="f-source">Portal</label>
           <select id="f-source" value={source} onChange={(e) => setSource(e.target.value)}>
             <option value="">semua portal</option>
@@ -1240,15 +1422,7 @@ function Results({ jobs, onReload }: { jobs: JobsResponse | null; onReload: () =
             ))}
           </select>
         </div>
-        <div>
-          <label htmlFor="f-minscore">Skor minimum: {minScore}</label>
-          <input id="f-minscore" type="range" min={0} max={100} value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} />
-        </div>
-        <div>
-          <label htmlFor="f-maxdist">Jarak maksimum: {maxDist >= 60 ? "semua" : `${maxDist} km`}</label>
-          <input id="f-maxdist" type="range" min={1} max={60} value={maxDist} onChange={(e) => setMaxDist(Number(e.target.value))} />
-        </div>
-        <div>
+        <div className="tb-field">
           <label htmlFor="f-sort">Urutkan</label>
           <select id="f-sort" value={sort} onChange={(e) => setSort(e.target.value)}>
             <option value="score">Skor tertinggi</option>
@@ -1257,19 +1431,87 @@ function Results({ jobs, onReload }: { jobs: JobsResponse | null; onReload: () =
             <option value="title">Judul A→Z</option>
           </select>
         </div>
-        <div className="controls-actions">
-          <div className="row">
-            <button className="btn" onClick={exportCsv}>
-              <IconDownload /> CSV
-            </button>
-            <button className="btn" onClick={onReload}>
-              <IconRefresh /> Muat ulang
-            </button>
-          </div>
+        <div className="tb-actions">
+          <button
+            type="button"
+            className="btn"
+            aria-expanded={advOpen}
+            aria-controls="adv-filters"
+            onClick={() => setAdvOpen((prev) => !prev)}
+          >
+            <IconFilter /> Filter lanjutan
+            {advancedActive ? ` · ${advancedActive}` : ""}
+          </button>
+          <button type="button" className="btn" onClick={onReload}>
+            <IconRefresh /> Muat ulang
+          </button>
         </div>
       </div>
 
-      {visible.length === 0 ? (
+      {advOpen ? (
+        <div className="advpanel" id="adv-filters">
+          <div className="tb-field">
+            <label htmlFor="f-minscore">
+              Skor minimum: <b>{minScore}</b>
+            </label>
+            <input
+              id="f-minscore"
+              type="range"
+              min={0}
+              max={100}
+              value={minScore}
+              onChange={(e) => setMinScore(Number(e.target.value))}
+            />
+          </div>
+          <div className="tb-field">
+            <label htmlFor="f-maxdist">
+              Jarak maksimum: <b>{maxDist >= 60 ? "semua" : `${maxDist} km`}</b>
+            </label>
+            <input
+              id="f-maxdist"
+              type="range"
+              min={1}
+              max={60}
+              value={maxDist}
+              onChange={(e) => setMaxDist(Number(e.target.value))}
+            />
+          </div>
+          <div className="adv-actions">
+            {narrowing ? (
+              <button type="button" className="btn btn-sm" onClick={resetFilters}>
+                Reset filter
+              </button>
+            ) : null}
+            <button type="button" className="btn btn-sm" onClick={exportCsv}>
+              <IconDownload /> Unduh CSV
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <p className="toolbar-hint">
+        Hasil untuk profil <b>{jobs.meta.profile || "—"}</b>
+        {jobs.meta.center ? ` · ${jobs.meta.center}` : ""}
+        {jobs.meta.radius_km ? ` · radius ${jobs.meta.radius_km} km` : ""}.{" "}
+        {narrowing ? `Menampilkan ${visible.length} dari ${passedRows.length} lowongan yang lolos filter. ` : ""}
+        Buka rincian untuk melihat deskripsi, pecahan skor per komponen, gaji, tipe kerja, dan link asli lowongan.
+      </p>
+
+      {stale > 0 ? (
+        <div className="alert info" role="status">
+          <span>
+            {stale} hasil dari profil sebelumnya disembunyikan karena Anda mengganti profil.
+            Jalankan crawl ulang agar daftar ini sesuai profil terbaru.
+          </span>
+          {onRunCrawl ? (
+            <button type="button" className="btn btn-sm" onClick={onRunCrawl}>
+              Jalankan crawl ulang
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {passedRows.length === 0 ? (
         <div className="empty">
           Belum ada lowongan yang lolos filter.
           <div className="empty-act">
@@ -1278,135 +1520,81 @@ function Results({ jobs, onReload }: { jobs: JobsResponse | null; onReload: () =
             </a>
           </div>
         </div>
+      ) : visible.length === 0 ? (
+        <div className="empty">
+          Tidak ada lowongan yang cocok dengan filter yang aktif.
+          <div className="empty-act">
+            <button type="button" className="btn" onClick={resetFilters}>
+              Reset filter
+            </button>
+          </div>
+        </div>
       ) : (
-        <div className="joblist">
-          {visible.map((j, i) => {
-            const key = `${j.source}-${j.source_id || i}`;
-            const isOpen = open.has(key);
-            const cls = scoreClass(j.score);
-            const detailId = `detail-${key}`;
-            const pct = Math.min(100, Math.max(0, j.score));
-            return (
-              <article className="jobcard" key={key}>
-                <div className="jobcard-head">
-                  <div className={`jobscore ${cls}`} style={{ "--p": pct } as CSSProperties} aria-hidden="true">
-                    <span>{j.score.toFixed(0)}</span>
-                  </div>
-                  <div className="jobcard-main">
-                    <div className="jobcard-title">
-                      {j.url ? (
-                        <a href={j.url} target="_blank" rel="noopener noreferrer">
-                          {j.title}
-                        </a>
-                      ) : (
-                        j.title
-                      )}
-                    </div>
-                    <div className="jobcard-company">{j.company || "perusahaan tidak diketahui"}</div>
-                    <div className="jobcard-meta">
-                      {j.area || j.location_raw ? <span className="chip">{j.area || j.location_raw}</span> : null}
-                      {j.distance_km !== null && j.distance_km !== undefined ? (
-                        <span className="chip near">{fmtDist(j.distance_km)}</span>
-                      ) : null}
-                      <span className="chip fresh">{fmtPosted(j)}</span>
-                      {j.employment_type ? <span className="chip">{j.employment_type}</span> : null}
-                      {j.salary_raw ? <span className="chip salary">{j.salary_raw}</span> : null}
-                      {[j.source, ...(j.also_on ?? [])].filter(Boolean).map((s) => (
-                        <span className="chip src" key={s}>
-                          {s}
-                        </span>
-                      ))}
-                    </div>
-                    {(j.reasons ?? []).length ? (
-                      <ul className="jobcard-reasons">
-                        {(j.reasons ?? []).slice(0, 3).map((r, idx) => (
-                          <li key={idx}>{r}</li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="jobcard-foot">
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    aria-expanded={isOpen}
-                    aria-controls={detailId}
-                    onClick={() => toggle(key)}
-                  >
-                    {isOpen ? "Tutup rincian" : "Lihat rincian skor"}
-                  </button>
-                  {j.url ? (
-                    <a className="btn btn-sm" href={j.url} target="_blank" rel="noopener noreferrer">
-                      Buka lowongan ↗
-                    </a>
-                  ) : (
-                    <span className="pill" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderColor: "var(--bad-line)" }}>
-                      link tidak tersedia
-                    </span>
-                  )}
-                </div>
-                {isOpen ? (
-                  <div className="jobcard-detail" id={detailId}>
-                    <JobDetail job={j} weights={jobs.meta.weights} />
-                  </div>
-                ) : null}
-              </article>
-            );
-          })}
+        <div className="fitlist">
+          {bands.map((band) => (
+            <section className="fitgroup" key={band.id} aria-labelledby={`fit-${band.id}`}>
+              <div className="fithead">
+                <h2 className="fittitle" id={`fit-${band.id}`}>
+                  <span className={`fitdot ${band.id}`} aria-hidden="true" />
+                  {band.label}
+                  <span className="fitcount">{band.items.length} lowongan</span>
+                </h2>
+                <p className="fithint">
+                  {band.hint} · skor {band.id === "bad" ? "di bawah 50" : `${band.min}–${band.max - 1}`}
+                </p>
+              </div>
+              <div className="joblist">
+                {band.items.map((j) => {
+                  const key = jobKey(j);
+                  return (
+                    <JobCard
+                      key={key}
+                      job={j}
+                      weights={jobs.meta.weights}
+                      radius={jobs.meta.radius_km}
+                      open={open.has(key)}
+                      onToggle={() => toggle(key)}
+                    />
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </div>
       )}
-      <div className="legend">
-        Buka rincian untuk melihat deskripsi, pecahan skor per komponen, gaji, tipe kerja, dan link asli lowongan.
-      </div>
 
       {droppedRows.length ? (
-        <div style={{ marginTop: 28 }}>
-          <h2 style={{ marginBottom: 4 }}>Lowongan mentah — di luar filter ({droppedRows.length})</h2>
-          <p className="hint" style={{ marginTop: 0 }}>
+        <details className="rawblock">
+          <summary>
+            <span>Lowongan mentah — di luar filter</span>
+            <span className="rawcount">{droppedRows.length}</span>
+            <span className="rawchev" aria-hidden="true">
+              <IconCaret />
+            </span>
+          </summary>
+          <p className="hint">
             Ditemukan portal tetapi tidak lolos radius {jobs.meta.radius_km ? `${jobs.meta.radius_km} km` : "yang ditentukan"} atau
             skor minimum. Tetap ditampilkan agar Anda bisa menilai sendiri.
           </p>
           <div className="joblist">
             {[...droppedRows]
               .sort((a, b) => b.score - a.score)
-              .map((j, i) => {
-                const key = `raw-${j.source}-${j.source_id || i}`;
-                const pct = Math.min(100, Math.max(0, j.score));
+              .map((j) => {
+                const key = `raw-${jobKey(j)}`;
                 return (
-                  <article className="jobcard" key={key}>
-                    <div className="jobcard-head">
-                      <div className={`jobscore ${scoreClass(j.score)}`} style={{ "--p": pct } as CSSProperties} aria-hidden="true">
-                        <span>{j.score.toFixed(0)}</span>
-                      </div>
-                      <div className="jobcard-main">
-                        <div className="jobcard-title">
-                          {j.url ? (
-                            <a href={j.url} target="_blank" rel="noopener noreferrer">
-                              {j.title}
-                            </a>
-                          ) : (
-                            j.title
-                          )}
-                        </div>
-                        <div className="jobcard-company">{j.company || "perusahaan tidak diketahui"}</div>
-                        <div className="jobcard-meta">
-                          {j.area || j.location_raw ? <span className="chip">{j.area || j.location_raw}</span> : null}
-                          {j.distance_km !== null && j.distance_km !== undefined ? <span className="chip">{fmtDist(j.distance_km)}</span> : null}
-                          {[j.source, ...(j.also_on ?? [])].filter(Boolean).map((s) => (
-                            <span className="chip src" key={s}>
-                              {s}
-                            </span>
-                          ))}
-                          <span className="chip">{dropReason(j, jobs.meta.radius_km)}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </article>
+                  <JobCard
+                    key={key}
+                    job={j}
+                    weights={jobs.meta.weights}
+                    radius={jobs.meta.radius_km}
+                    raw
+                    open={open.has(key)}
+                    onToggle={() => toggle(key)}
+                  />
                 );
               })}
           </div>
-        </div>
+        </details>
       ) : null}
     </main>
   );

@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from sqlalchemy import Text
 
-from app.db import _WIDEN_TO_TEXT
-from app.models import JobPosting
+from app.db import _ADD_COLUMNS, _WIDEN_TO_TEXT
+from app.models import CrawlJob, JobPosting
 
 # Fields observed with long values in real postings (title/company/location...).
 _EXPECTED_TEXT_COLUMNS = {
@@ -37,3 +37,15 @@ def test_free_text_columns_are_unbounded():
 
 def test_widen_migration_covers_free_text_columns():
     assert set(_WIDEN_TO_TEXT["job_postings"]) >= _EXPECTED_TEXT_COLUMNS
+
+
+def test_additive_migrations_cover_profile_hash():
+    """Existing databases need the provenance columns added, not just new ones."""
+    added = {(table, column) for table, column, _ in _ADD_COLUMNS}
+    assert ("job_postings", "profile_hash") in added
+    assert ("crawl_jobs", "profile_hash") in added
+
+
+def test_profile_hash_columns_exist_on_models():
+    assert "profile_hash" in JobPosting.__table__.c
+    assert "profile_hash" in CrawlJob.__table__.c
